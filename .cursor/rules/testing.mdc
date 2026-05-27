@@ -1,0 +1,76 @@
+---
+description: Unit test layout and conventions for whoami-toto
+globs: ["tests/**/*.c", "tests/**/*.h", "Makefile"]
+alwaysApply: false
+---
+
+# Testing — whoami-toto
+
+## Scope
+
+The Makefile `test` target builds and runs **`tests/test_core`** (or
+`tests/test_core.exe` on Windows).
+
+Tests cover **user lookup logic** — specifically the `getpwuid()`-based
+resolution path in `whoami_toto_lookup.c`. There are **no** subprocess /
+integration tests in-tree; the actual `write()` to stdout is not unit-tested.
+
+## Layout
+
+| File | Role |
+|------|------|
+| `tests/test_runner.c` | `main()` — invokes all suites in fixed order |
+| `tests/test_lookup_root.c` / `.h` | resolving UID 0 returns `"root"` (skip if not on Linux) |
+| `tests/test_lookup_nobody.c` / `.h` | resolving a known system UID returns a non-empty name |
+| `tests/test_lookup_invalid_uid.c` / `.h` | `getpwuid()` returns NULL for an unmapped UID; documents error path |
+
+One scenario per `.c` / `.h` pair; headers declare the test function for
+`test_runner.c`.
+
+## Framework
+
+- No external framework — plain C with `<assert.h>`.
+- Each case prints `PASS: <descriptive name>` on success.
+- `assert()` failure → `abort()` → non-zero exit from `make test`.
+
+## Build (from `Makefile`)
+
+```makefile
+tests/test_core: $(TEST_SRCS) $(HDRS) $(wildcard tests/*.h)
+	$(CC) $(CFLAGS) -o $@ $(TEST_SRCS)
+```
+
+Tests include `whoami_toto.h` directly; they do **not** link against `src/*.c`.
+
+## Required cases (behaviour)
+
+1. **Known UID → non-empty name:** `getpwuid(geteuid())` on the test runner's
+   own process should always succeed and return a non-empty string.
+2. **UID 0 → `"root"`:** on a standard Linux/POSIX system, UID 0 is root.
+   Skip (print `SKIP: …`) if running in a container or as root where the
+   assumption may not hold.
+3. **Unmapped UID → NULL:** pass a UID that is guaranteed not to exist
+   (e.g., `(uid_t)0xFFFFFF00`) and assert that `getpwuid()` returns NULL —
+   documents the error path without calling `exit()`.
+4. **Name length > 0:** the resolved username from `geteuid()` must have
+   `strlen(pw->pw_name) > 0`.
+
+## Adding tests
+
+- Add `tests/test_lookup_<name>.c` + `.h`, declare runner function in `.h`,
+  call from `test_runner.c`, append to `TEST_SRCS` in `Makefile`.
+- Keep tests allocation-free; stack buffers only.
+- Never call `exit()` from a test; use `assert()` or `return` only.
+
+## Manual smoke tests (not automated)
+
+After `make`:
+
+```sh
+./whoami-toto                  # expect: current username, exit 0
+./whoami-toto --version        # expect: whoami-toto <version>, exit 0
+./whoami-toto --help           # expect: usage text on stdout, exit 0
+./whoami-toto extra            # expect: error on stderr, exit 1
+sudo ./whoami-toto             # expect: root, exit 0
+```
+

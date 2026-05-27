@@ -1,0 +1,78 @@
+---
+description: Project identity, purpose, and high-level goals for `whoami-toto`
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# whoami-toto — Project Overview
+
+## What This Project Is
+
+`whoami-toto` is a faithful CLI replica of the GNU Core Utilities `whoami` command.
+It prints the **effective username** of the current process to stdout (a single line
+followed by a newline), then exits immediately. It does not loop.
+
+The effective user is resolved via `getpwuid(geteuid())` (POSIX) — identical in
+behaviour to `id -un`.
+
+## Binary Name
+
+The compiled binary must always be named **`whoami-toto`**. Never rename it.
+On Windows, MinGW may also emit `whoami-toto.exe`; that is the same program.
+
+## Platforms
+
+| Platform | Build environment | Notes |
+|----------|-------------------|-------|
+| **Linux** | `gcc`/`clang` + GNU Make | Full POSIX path: `getpwuid(geteuid())` |
+| **Windows** | **MSYS2 UCRT64** (recommended) | Native Windows `.exe`; same POSIX API available via UCRT |
+| **Git Bash** | Works if `/c/msys64/ucrt64/bin` is **before** Anaconda on `PATH` | Same binary as UCRT64; see `toolchain-structure.mdc` |
+
+Binaries are **not portable** across operating systems — build separately on Linux and on Windows.
+
+## Scope — Keep It Minimal
+
+Supporting behaviour:
+
+- Built-in `--help` / `--h` and `--version` / `--v` (detected anywhere in `argv`; help wins if both appear)
+- No arguments → print effective username, exit 0
+- Extra positional arguments → **error**, not silent ignore (GNU `whoami` rejects extra args)
+
+**Do not add:**
+
+- Interactive or TUI modes
+- stdin reading
+- Group/UID/GID display (use `id` for that)
+- Logging or debug output in normal operation
+- Single-dash `-h` / `-v` (only `--help`, `--h`, `--version`, and `--v` are special)
+- Any feature that would break GNU `whoami` behavioural compatibility
+
+## Behavioural Contract
+
+| Invocation | Output | Exit |
+|---|---|---|
+| `whoami-toto` | prints `<effective username>\n` | `0` |
+| `whoami-toto --version` / `--v` | prints `whoami-toto <version>\n` | `0` |
+| `whoami-toto --help` / `--h` | prints usage on stdout | `0` |
+| `whoami-toto foo` | stderr: `whoami-toto: extra operand 'foo'` | `1` |
+| Cannot resolve effective user | stderr: `whoami-toto: cannot find name for user ID <uid>` | `1` |
+
+`--help` anywhere in `argv` wins over `--version`.
+
+## Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Success — username printed (or `--help` / `--version`) |
+| `1` | Error — extra operand, unresolvable UID, or write failure |
+
+## Project Layout (summary)
+
+```
+include/   — whoami_toto.h + whoami_toto_{emit,cli}.h
+src/       — main.c + whoami_toto_{emit,lookup,cli}.c
+tests/     — test_runner.c + test_lookup_*.c / .h → binary tests/test_core
+```
+
+See `implementation.mdc`, `toolchain-structure.mdc`, and `testing.mdc` for detail.
+

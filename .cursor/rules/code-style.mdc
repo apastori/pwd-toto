@@ -1,0 +1,88 @@
+---
+description: C code style, formatting, naming, and quality rules for whoami-toto
+globs: ["src/**/*.c", "include/**/*.h", "tests/**/*.c", "tests/**/*.h", "Makefile"]
+alwaysApply: false
+---
+
+# Code Style & Quality
+
+## Standard & flags
+
+- **C11** (`-std=c11`)
+- `-Wall -Wextra -Wpedantic -Werror`
+- `-D_POSIX_C_SOURCE=200809L`
+- Zero warnings — all treated as errors
+
+## Formatting
+
+- **Indentation:** 4 spaces. No tabs.
+- **Function definitions:** opening brace on its own line.
+- **Line length:** prefer ≤80 characters where practical.
+- **Files end with a single newline.**
+
+## Module conventions
+
+- **`src/main.c`** stays thin — argument validation, dispatch to help/version,
+  call `whoami_toto_run()`, and exit. No lookup logic, no formatting logic.
+- **`include/whoami_toto.h`** — version string, exit code enum, and
+  `whoami_toto_run()` declaration.
+- **One concern per `src/whoami_toto_*.c`** — do not collapse back into a
+  monolith without reason.
+- **Platform code:** use `#if defined(_WIN32)` / `#else` for OS-specific
+  behaviour where required.
+
+## Naming
+
+| Kind | Style | Examples |
+|------|-------|----------|
+| Functions | `snake_case` | `whoami_toto_run`, `lookup_effective_user`, `print_help` |
+| Macros / constants | `UPPER_SNAKE_CASE` | `WHOAMI_TOTO_VERSION_STRING`, `WHOAMI_TOTO_EXIT_OK` |
+| Headers | `WHOAMI_TOTO_*_H` guards | `WHOAMI_TOTO_H`, `WHOAMI_TOTO_CLI_H` |
+
+Public API prefix: **`whoami_toto_`** for module entry points.
+
+## Memory
+
+- **`getpwuid()` result:** do not `free()` — it points to a static internal
+  buffer. Copy `pw->pw_name` with `strdup()` only if the name must outlive the
+  next `getpwuid()` call; in practice a single `write()` is done immediately so
+  no copy is needed.
+- No heap allocation in the normal (non-error) output path.
+
+## Output rules (`whoami_toto_lookup.c`)
+
+- Use `write(STDOUT_FILENO, name, len)` followed by `write(STDOUT_FILENO, "\n", 1)`.
+- No `printf` / `fprintf` / `puts` / `fputs` / `fwrite` for the username output.
+- `exit()` on unrecoverable write error (status 1) inside `whoami_toto_run()` is
+  acceptable — the function does not return on the error path.
+
+## Errors
+
+- **stderr only:** `whoami-toto: <context>: <strerror(errno)>` for system errors.
+- **stderr only:** `whoami-toto: <message>` for user-facing errors (e.g., extra operand).
+- Implemented in `whoami_toto_emit.c`.
+
+## Comments
+
+- Chain-of-thought block at top of each `src/*.c` and test file.
+- Contract comments on non-trivial functions: preconditions, postconditions,
+  return value, error behaviour.
+- Comment non-obvious decisions (platform guards, `getpwuid` static-buffer
+  lifetime); not obvious code.
+
+## Tests
+
+- Plain `assert()` — no external test framework.
+- One scenario per `tests/test_lookup_*.c`; runner in `tests/test_runner.c`.
+- Print `PASS: <name>` on success.
+
+## What not to do
+
+- Do not compile as C++.
+- Do not link libraries beyond libc.
+- Do not use `gets`, unbounded `scanf`, or ignore `write()` byte counts.
+- Do not add positional-argument handling beyond rejecting extra operands.
+- Do not use `fwrite` for username output — project standard is raw `write()`.
+- Do not call `getpwuid_r` unless thread-safety is explicitly required; the
+  re-entrant variant is unnecessary for a single-threaded tool.
+

@@ -1,0 +1,99 @@
+---
+description: Canonical C11 implementation for whoami-toto — module layout, user lookup, write, and exit behaviour
+globs: ["src/**/*.c", "include/**/*.h"]
+alwaysApply: false
+---
+
+# whoami-toto — Implementation (C11)
+
+## Module layout
+
+| Path | Role |
+|------|------|
+| `include/whoami_toto.h` | `WHOAMI_TOTO_VERSION_STRING`, `WHOAMI_TOTO_EXIT_*` enum, `whoami_toto_run()` declaration |
+| `include/whoami_toto_emit.h` | `whoami_toto_emit_error()`, `whoami_toto_emit_extra_operand()`, `whoami_toto_emit_no_name()` |
+| `include/whoami_toto_cli.h` | `scan_meta_flags()`, `print_help()`, `print_version()` |
+| `src/main.c` | `main()` only — validate args, dispatch help/version, call `whoami_toto_run()` |
+| `src/whoami_toto_emit.c` | stderr diagnostics |
+| `src/whoami_toto_lookup.c` | `whoami_toto_run()` — `geteuid()` → `getpwuid()` → `write()` username |
+| `src/whoami_toto_cli.c` | Meta-flag scan, help/version text |
+
+Each `.c` file opens with a **chain-of-thought comment block** (responsibility,
+syscalls, heap usage, C standard). Preserve that pattern when adding files.
+
+## C standard
+
+**ISO C11** (`-std=c11`), `-D_POSIX_C_SOURCE=200809L` for Linux POSIX.1-2008
+(`getpwuid`, `geteuid`, `write`, etc.).
+MinGW builds define `_WIN32`; any OS-specific behaviour is guarded there.
+
+## User lookup (`whoami_toto_run`)
+
+```
+uid_t uid = geteuid();
+struct passwd *pw = getpwuid(uid);
+if (pw == NULL) → emit "cannot find name for user ID <uid>", exit 1
+write(STDOUT_FILENO, pw->pw_name, strlen(pw->pw_name))
+write(STDOUT_FILENO, "\n", 1)
+```
+
+Both `write()` calls must handle partial writes with a retry loop. Exit 1 on unrecoverable error.
+
+`getpwuid()` returns a pointer into a **static internal buffer** — do not
+`free()` it. The name is used immediately and no further `getpwuid()` calls
+follow, so no defensive copy is required.
+
+## Argument handling (`src/main.c`, `src/whoami_toto_cli.c`)
+
+1. Scan **all** `argv[1…]` for exact `--help` or `--h` → help + exit 0
+   (**wins** over version).
+2. Else exact `--version` or `--v` → `whoami-toto <version>\n` + exit 0.
+3. Else if any non-flag argument remains → emit extra-operand error + exit 1.
+4. Else (zero extra args) → call `whoami_toto_run()`.
+
+Error message format for extra operand:
+
+```
+whoami-toto: extra operand 'foo'
+Try 'whoami-toto --help' for more information.
+```
+
+Both lines go to **stderr**.
+
+## Output
+
+- Username written with `write(STDOUT_FILENO, …)` — no `printf` / `puts`.
+- Single trailing `\n` appended into a small stack buffer
+- `--help` and `--version` text may use `printf` / `fputs` to stdout (not in a
+  hot loop).
+
+## Exit codes
+
+| Code | Constant | Meaning |
+|------|----------|---------|
+| `0` | `WHOAMI_TOTO_EXIT_OK` | Username printed; or `--help` / `--version` |
+| `1` | `WHOAMI_TOTO_EXIT_ERR` | Extra operand, unresolvable UID, or write failure |
+
+## Error messages
+
+All diagnostics on **stderr**, format depends on type:
+
+- System error: `whoami-toto: <context>: <strerror(errno)>`
+- Unresolvable UID: `whoami-toto: cannot find name for user ID <uid>`
+- Extra operand: `whoami-toto: extra operand '<arg>'` + hint line
+
+Never print errors to stdout.
+
+## `try_write_all()` contract
+
+Static helper in `whoami_toto_lookup.c`:
+
+- **Precondition:** `buf != NULL`, `len > 0`
+- **Postcondition:** all `len` bytes written, or process exited
+- On `EINTR`: retry immediately
+- On other errors: `whoami_toto_emit_error("write")`, `exit(WHOAMI_TOTO_EXIT_ERR)`
+
+## Naming
+
+Public run entry point: **`whoami_toto_run()`` (not bare `run`).
+
