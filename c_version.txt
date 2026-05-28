@@ -1,0 +1,24 @@
+whoami-toto — C language and toolchain
+
+Standard
+    ISO C11 (ISO/IEC 9899:2011)
+
+Compiler flags (from Makefile)
+    -std=c11
+    -Wall -Wextra -Wpedantic -Werror
+    -D_POSIX_C_SOURCE=200809L
+
+POSIX
+    POSIX.1-2008 feature test macro exposes geteuid, getpwuid, write,
+    and related interfaces on Linux and MSYS2/MinGW UCRT64.
+
+Compilers
+    gcc (preferred) or clang, selected automatically by the Makefile.
+
+Platforms
+    Linux: native gcc/clang + GNU Make
+    Windows: MSYS2 UCRT64 with mingw-w64-ucrt-x86_64-gcc and make
+    Git Bash: works if /c/msys64/ucrt64/bin precedes other toolchains on PATH
+
+Dependencies
+    libc only — no additional link libraries
