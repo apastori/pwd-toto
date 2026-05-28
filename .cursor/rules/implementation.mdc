@@ -33,15 +33,17 @@ MinGW builds define `_WIN32`; any OS-specific behaviour is guarded there.
 uid_t uid = geteuid();
 struct passwd *pw = getpwuid(uid);
 if (pw == NULL) → emit "cannot find name for user ID <uid>", exit 1
-write(STDOUT_FILENO, pw->pw_name, strlen(pw->pw_name))
-write(STDOUT_FILENO, "\n", 1)
+char buf[LOGIN_NAME_MAX + 1];
+copy pw->pw_name into buf, append '\n'
+try_write_all(STDOUT_FILENO, buf, namelen + 1)   // one syscall
 ```
 
-Both `write()` calls must handle partial writes with a retry loop. Exit 1 on unrecoverable error.
+The single `write()` is wrapped in `try_write_all()` (retry loop for `EINTR`
+and partial writes). Exit 1 on unrecoverable error.
 
 `getpwuid()` returns a pointer into a **static internal buffer** — do not
-`free()` it. The name is used immediately and no further `getpwuid()` calls
-follow, so no defensive copy is required.
+`free()` it. Copy `pw->pw_name` into the stack buffer only to assemble the
+line (name + newline) before the one `write()`; no heap allocation.
 
 ## Argument handling (`src/main.c`, `src/whoami_toto_cli.c`)
 
@@ -62,8 +64,9 @@ Both lines go to **stderr**.
 
 ## Output
 
-- Username written with `write(STDOUT_FILENO, …)` — no `printf` / `puts`.
-- Single trailing `\n` appended into a small stack buffer
+- Username line emitted with **one** `write(STDOUT_FILENO, buf, namelen + 1)`
+  after copying the name and `\n` into `char buf[LOGIN_NAME_MAX + 1]` — no
+  `printf` / `puts` on this path.
 - `--help` and `--version` text may use `printf` / `fputs` to stdout (not in a
   hot loop).
 
