@@ -21,9 +21,9 @@ void whoami_toto_emit_extra_operand(const char *operand)
     fputs("Try 'whoami-toto --help' for more information.\n", stderr);
 }
 
-void whoami_toto_emit_no_name(uid_t uid)
+void whoami_toto_emit_no_name(unsigned int uid)
 {
     fprintf(stderr,
             "whoami-toto: cannot find name for user ID %u\n",
-            (unsigned int)uid);
+            uid);
 }

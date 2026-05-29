@@ -4,12 +4,21 @@
  * Heap usage: none.
  * C standard: C11; POSIX.1-2008 via _POSIX_C_SOURCE.
  */
-#include <assert.h>
-#include <pwd.h>
 #include <stdio.h>
-#include <string.h>
 
 #include "test_lookup_root.h"
+
+#ifdef WHOAMI_TOTO_WIN32_LOOKUP
+
+void test_lookup_root_run(void)
+{
+    fputs("SKIP: lookup_root\n", stdout);
+}
+
+#else
+
+#include <pwd.h>
+#include <string.h>
 
 void test_lookup_root_run(void)
 {
@@ -23,3 +32,5 @@ void test_lookup_root_run(void)
 
     fputs("PASS: lookup_root\n", stdout);
 }
+
+#endif

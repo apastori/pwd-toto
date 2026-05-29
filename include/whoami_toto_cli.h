@@ -2,9 +2,9 @@
 #define WHOAMI_TOTO_CLI_H
 
 #define WHOAMI_TOTO_ARG_HELP          "--help"
-#define WHOAMI_TOTO_ARG_HELP_SHORT    "-h"
+#define WHOAMI_TOTO_ARG_HELP_SHORT    "--h"
 #define WHOAMI_TOTO_ARG_VERSION       "--version"
-#define WHOAMI_TOTO_ARG_VERSION_SHORT "-v"
+#define WHOAMI_TOTO_ARG_VERSION_SHORT "--v"
 
 typedef enum {
     WHOAMI_TOTO_CLI_NONE = 0,
