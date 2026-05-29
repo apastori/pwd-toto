@@ -7,18 +7,25 @@ Compiler flags (from Makefile)
     -std=c11
     -Wall -Wextra -Wpedantic -Werror
     -D_POSIX_C_SOURCE=200809L
+    -DWHOAMI_TOTO_WIN32_LOOKUP   (only when pwd.h probe fails)
 
 POSIX
     POSIX.1-2008 feature test macro exposes geteuid, getpwuid, write,
-    and related interfaces on Linux and MSYS2/MinGW UCRT64.
+    LOGIN_NAME_MAX, and related interfaces when pwd.h is available.
+
+Platform lookup (Makefile pwd.h probe)
+    POSIX: getpwuid(geteuid()) in whoami_toto_lookup.c
+    Win32: GetUserNameA() when pwd.h is missing; links -ladvapi32
 
 Compilers
     gcc (preferred) or clang, selected automatically by the Makefile.
+    On Windows_NT, C:/msys64/ucrt64/bin/gcc is preferred when present.
 
 Platforms
-    Linux: native gcc/clang + GNU Make
-    Windows: MSYS2 UCRT64 with mingw-w64-ucrt-x86_64-gcc and make
-    Git Bash: works if /c/msys64/ucrt64/bin precedes other toolchains on PATH
+    Linux / WSL: native gcc/clang + GNU Make; full POSIX path and tests
+    Windows: MSYS2 UCRT64 or Git Bash with UCRT64 gcc on PATH
+    Git Bash: put /c/msys64/ucrt64/bin before other toolchains on PATH
 
 Dependencies
-    libc only — no additional link libraries
+    POSIX builds: libc only
+    Win32 lookup builds: libc + advapi32
