@@ -11,47 +11,65 @@ alwaysApply: false
 | Path | Role |
 |------|------|
 | `include/whoami_toto.h` | `WHOAMI_TOTO_VERSION_STRING`, `WHOAMI_TOTO_EXIT_*` enum, `whoami_toto_run()` declaration |
-| `include/whoami_toto_emit.h` | `whoami_toto_emit_error()`, `whoami_toto_emit_extra_operand()`, `whoami_toto_emit_no_name()` |
-| `include/whoami_toto_cli.h` | `scan_meta_flags()`, `print_help()`, `print_version()` |
+| `include/whoami_toto_emit.h` | `whoami_toto_emit_error()`, `whoami_toto_emit_extra_operand()`, `whoami_toto_emit_no_name(unsigned int uid)` |
+| `include/whoami_toto_cli.h` | `WHOAMI_TOTO_ARG_*` flag macros, `scan_meta_flags()`, `print_help()`, `print_version()` |
 | `src/main.c` | `main()` only — validate args, dispatch help/version, call `whoami_toto_run()` |
 | `src/whoami_toto_emit.c` | stderr diagnostics |
-| `src/whoami_toto_lookup.c` | `whoami_toto_run()` — `geteuid()` → `getpwuid()` → `write()` username |
-| `src/whoami_toto_cli.c` | Meta-flag scan, help/version text |
+| `src/whoami_toto_lookup.c` | `whoami_toto_run()` — POSIX or Win32 username lookup, then one `write()` |
+| `src/whoami_toto_cli.c` | `argv_has_exact()`, meta-flag scan, help/version text |
 
 Each `.c` file opens with a **chain-of-thought comment block** (responsibility,
 syscalls, heap usage, C standard). Preserve that pattern when adding files.
 
 ## C standard
 
-**ISO C11** (`-std=c11`), `-D_POSIX_C_SOURCE=200809L` for Linux POSIX.1-2008
-(`getpwuid`, `geteuid`, `write`, etc.).
-MinGW builds define `_WIN32`; any OS-specific behaviour is guarded there.
+**ISO C11** (`-std=c11`), `-D_POSIX_C_SOURCE=200809L` for POSIX.1-2008 where
+available (`getpwuid`, `geteuid`, `write`, `LOGIN_NAME_MAX`, etc.).
+
+Platform selection is via Makefile define **`WHOAMI_TOTO_WIN32_LOOKUP`**
+(set when a compile probe for `<pwd.h>` fails).
 
 ## User lookup (`whoami_toto_run`)
+
+### POSIX path (default on Linux/WSL; when `pwd.h` is available)
 
 ```
 uid_t uid = geteuid();
 struct passwd *pw = getpwuid(uid);
-if (pw == NULL) → emit "cannot find name for user ID <uid>", exit 1
+if (pw == NULL or pw->pw_name invalid) → emit_no_name(uid), exit 1
 char buf[LOGIN_NAME_MAX + 1];
 copy pw->pw_name into buf, append '\n'
 try_write_all(STDOUT_FILENO, buf, namelen + 1)   // one syscall
 ```
 
-The single `write()` is wrapped in `try_write_all()` (retry loop for `EINTR`
-and partial writes). Exit 1 on unrecoverable error.
-
 `getpwuid()` returns a pointer into a **static internal buffer** — do not
 `free()` it. Copy `pw->pw_name` into the stack buffer only to assemble the
 line (name + newline) before the one `write()`; no heap allocation.
 
+### Windows path (`WHOAMI_TOTO_WIN32_LOOKUP`)
+
+```
+GetUserNameA(name, &size) → on failure emit_error("GetUserNameA"), exit 1
+emit_username_line(name, namelen)   // same buffer + single write path
+```
+
+Buffer size uses `UNLEN` from `<lmcons.h>`. Link with `-ladvapi32`.
+
+Both paths share **`emit_username_line()`** and **`try_write_all()`**.
+
 ## Argument handling (`src/main.c`, `src/whoami_toto_cli.c`)
 
-1. Scan **all** `argv[1…]` for exact `--help` or `--h` → help + exit 0
-   (**wins** over version).
-2. Else exact `--version` or `--v` → `whoami-toto <version>\n` + exit 0.
-3. Else if any non-flag argument remains → emit extra-operand error + exit 1.
-4. Else (zero extra args) → call `whoami_toto_run()`.
+Flag macros in `whoami_toto_cli.h`:
+
+- `WHOAMI_TOTO_ARG_HELP` / `WHOAMI_TOTO_ARG_HELP_SHORT` → `--help` / `--h`
+- `WHOAMI_TOTO_ARG_VERSION` / `WHOAMI_TOTO_ARG_VERSION_SHORT` → `--version` / `--v`
+
+`scan_meta_flags()` uses static **`argv_has_exact()`** (no hardcoded strings in the scan logic).
+
+1. Scan **all** `argv[1…]` for help flags → help + exit 0 (**wins** over version).
+2. Else scan for version flags → `whoami-toto <version>\n` + exit 0.
+3. Else if `argc > 1` → emit extra-operand error + exit 1.
+4. Else → call `whoami_toto_run()`.
 
 Error message format for extra operand:
 
@@ -65,24 +83,24 @@ Both lines go to **stderr**.
 ## Output
 
 - Username line emitted with **one** `write(STDOUT_FILENO, buf, namelen + 1)`
-  after copying the name and `\n` into `char buf[LOGIN_NAME_MAX + 1]` — no
-  `printf` / `puts` on this path.
-- `--help` and `--version` text may use `printf` / `fputs` to stdout (not in a
-  hot loop).
+  after copying the name and `\n` into a stack buffer — no `printf` / `puts`
+  on this path.
+- `--help` and `--version` text may use `printf` / `fputs` to stdout.
 
 ## Exit codes
 
 | Code | Constant | Meaning |
 |------|----------|---------|
 | `0` | `WHOAMI_TOTO_EXIT_OK` | Username printed; or `--help` / `--version` |
-| `1` | `WHOAMI_TOTO_EXIT_ERR` | Extra operand, unresolvable UID, or write failure |
+| `1` | `WHOAMI_TOTO_EXIT_ERR` | Extra operand, lookup/write failure |
 
 ## Error messages
 
-All diagnostics on **stderr**, format depends on type:
+All diagnostics on **stderr**:
 
 - System error: `whoami-toto: <context>: <strerror(errno)>`
-- Unresolvable UID: `whoami-toto: cannot find name for user ID <uid>`
+- Unresolvable UID (POSIX only): `whoami-toto: cannot find name for user ID <uid>`
+  (`whoami_toto_emit_no_name(unsigned int uid)`)
 - Extra operand: `whoami-toto: extra operand '<arg>'` + hint line
 
 Never print errors to stdout.
@@ -98,5 +116,4 @@ Static helper in `whoami_toto_lookup.c`:
 
 ## Naming
 
-Public run entry point: **`whoami_toto_run()`` (not bare `run`).
-
+Public run entry point: **`whoami_toto_run()`** (not bare `run`).

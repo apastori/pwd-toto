@@ -19,6 +19,13 @@ alwaysApply: false
 -O2          # release
 ```
 
+When the `pwd.h` probe fails, the Makefile also adds:
+
+```
+-DWHOAMI_TOTO_WIN32_LOOKUP
+-ladvapi32   # via LDFLAGS — GetUserNameA
+```
+
 Debug target adds `-g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer`.
 
 ## Compiler selection
@@ -29,6 +36,26 @@ Debug target adds `-g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer`.
 CC := $(shell command -v gcc >/dev/null 2>&1 && echo gcc || echo clang)
 ```
 
+On **`OS=Windows_NT`**, if `C:/msys64/ucrt64/bin/gcc` exists, it becomes `CC`
+(so Git Bash does not use a minimal MinGW without POSIX headers).
+
+## Platform probe (`pwd.h`)
+
+Before compiling, the Makefile preprocesses `#include <pwd.h>`:
+
+- **Probe succeeds** → POSIX lookup in `whoami_toto_lookup.c`; full unit tests.
+- **Probe fails** → `-DWHOAMI_TOTO_WIN32_LOOKUP` and `-ladvapi32`; tests `SKIP`.
+
+Typical outcomes:
+
+| Environment | Probe | Lookup |
+|-------------|-------|--------|
+| Linux / WSL | success | `getpwuid(geteuid())` |
+| MSYS2 UCRT64 with full gcc | success or fail* | depends on installed headers |
+| Git Bash (minimal MinGW) | fail | `GetUserNameA()` |
+
+\*Some MSYS2 installs lack `pwd.h` even with UCRT64 gcc; the Win32 path still builds.
+
 ## Build system
 
 **GNU Make** at repo root. Single link step for the main binary (no separate `.o` rules).
@@ -38,7 +65,7 @@ CC := $(shell command -v gcc >/dev/null 2>&1 && echo gcc || echo clang)
 | `make` / `all` | `whoami-toto` |
 | `make debug` | `whoami-toto-debug` |
 | `make test` | builds + runs `tests/test_core` |
-| `make clean` | removes `whoami-toto`, `whoami-toto-debug`, `tests/test_core` |
+| `make clean` | removes `whoami-toto`, `whoami-toto-debug`, `tests/test_core` (+ `.exe`) |
 | `make install` | `install -m 755 whoami-toto /usr/local/bin` (Linux/macOS; needs sudo) |
 
 **Main sources:** `src/main.c`, `src/whoami_toto_emit.c`, `src/whoami_toto_lookup.c`, `src/whoami_toto_cli.c`
@@ -47,7 +74,8 @@ CC := $(shell command -v gcc >/dev/null 2>&1 && echo gcc || echo clang)
 
 ## Dependencies
 
-**libc only** — no extra `-l` flags. POSIX headers: `unistd.h`, `pwd.h`, `sys/types.h`, etc.
+- **POSIX builds:** libc only (`unistd.h`, `pwd.h`, `write`, etc.).
+- **Win32 lookup builds:** libc + **`advapi32`** (`GetUserNameA`).
 
 ## Directory layout
 
@@ -77,15 +105,15 @@ whoami-toto/
 Build artefacts (`whoami-toto`, `whoami-toto.exe`, `tests/test_core`,
 `tests/test_core.exe`) are gitignored.
 
-## Building on Linux
+## Building on Linux / WSL
 
 ```sh
 make clean && make && make test
 ```
 
-## Building on Windows (MSYS2 UCRT64)
+## Building on Windows
 
-**Recommended:** open **MSYS2 UCRT64** from the Start menu:
+**Recommended:** MSYS2 **UCRT64** or **Git Bash** with UCRT64 `gcc` on `PATH`:
 
 ```sh
 pacman -S make mingw-w64-ucrt-x86_64-gcc   # once
@@ -94,12 +122,13 @@ make clean && make && make test
 ```
 
 Produces a **native Windows executable** (`whoami-toto` or `whoami-toto.exe`).
-Runs in UCRT64, Git Bash, and CMD.
+Runs in UCRT64, Git Bash, cmd, and PowerShell.
 
 ### Git Bash caveat
 
-Git Bash can build if **`/c/msys64/ucrt64/bin` is early on `PATH`** (before Anaconda).
-Otherwise `gcc --version` may work while `cc1` fails silently. Prefer UCRT64 shell or:
+Put **`/c/msys64/ucrt64/bin` early on `PATH`** (before Anaconda or Git's embedded
+MinGW). Otherwise `make` may pick a compiler without `pwd.h` (Win32 path) or
+fail opaquely. Prefer:
 
 ```bash
 PATH="/c/msys64/ucrt64/bin:$PATH" make
@@ -108,5 +137,4 @@ PATH="/c/msys64/ucrt64/bin:$PATH" make
 ## Linking notes
 
 - `main()` lives only in `src/main.c`.
-- Tests **do not** link `src/*.c`; they use stub helpers declared in test headers.
-
+- Tests **do not** link `src/*.c`; they call `getpwuid()` directly on POSIX builds.

@@ -12,8 +12,12 @@ alwaysApply: true
 It prints the **effective username** of the current process to stdout (a single line
 followed by a newline), then exits immediately. It does not loop.
 
-The effective user is resolved via `getpwuid(geteuid())` (POSIX) — identical in
-behaviour to `id -un`.
+Username resolution (chosen at **build time** by the Makefile):
+
+| Build | Mechanism | Same as |
+|-------|-----------|---------|
+| POSIX (`pwd.h` available) | `getpwuid(geteuid())` | `id -un` |
+| Windows fallback (no `pwd.h`) | `GetUserNameA()` | current process user name |
 
 ## Binary Name
 
@@ -24,9 +28,9 @@ On Windows, MinGW may also emit `whoami-toto.exe`; that is the same program.
 
 | Platform | Build environment | Notes |
 |----------|-------------------|-------|
-| **Linux** | `gcc`/`clang` + GNU Make | Full POSIX path: `getpwuid(geteuid())` |
-| **Windows** | **MSYS2 UCRT64** (recommended) | Native Windows `.exe`; same POSIX API available via UCRT |
-| **Git Bash** | Works if `/c/msys64/ucrt64/bin` is **before** Anaconda on `PATH` | Same binary as UCRT64; see `toolchain-structure.mdc` |
+| **Linux / WSL** | `gcc`/`clang` + GNU Make | POSIX path: `getpwuid(geteuid())`; full unit tests |
+| **Windows** | **MSYS2 UCRT64** or **Git Bash** + UCRT64 `gcc` on `PATH` | Makefile auto-selects Win32 lookup when `pwd.h` is missing |
+| **Git Bash** | Put `/c/msys64/ucrt64/bin` **before** other toolchains on `PATH` | Avoid minimal MinGW without POSIX headers; see `toolchain-structure.mdc` |
 
 Binaries are **not portable** across operating systems — build separately on Linux and on Windows.
 
@@ -37,6 +41,7 @@ Supporting behaviour:
 - Built-in `--help` / `--h` and `--version` / `--v` (detected anywhere in `argv`; help wins if both appear)
 - No arguments → print effective username, exit 0
 - Extra positional arguments → **error**, not silent ignore (GNU `whoami` rejects extra args)
+- CLI flag strings live in `whoami_toto_cli.h` (`WHOAMI_TOTO_ARG_*`); `scan_meta_flags()` uses `argv_has_exact()`
 
 **Do not add:**
 
@@ -54,8 +59,10 @@ Supporting behaviour:
 | `whoami-toto` | prints `<effective username>\n` | `0` |
 | `whoami-toto --version` / `--v` | prints `whoami-toto <version>\n` | `0` |
 | `whoami-toto --help` / `--h` | prints usage on stdout | `0` |
-| `whoami-toto foo` | stderr: `whoami-toto: extra operand 'foo'` | `1` |
-| Cannot resolve effective user | stderr: `whoami-toto: cannot find name for user ID <uid>` | `1` |
+| `whoami-toto foo` | stderr: `whoami-toto: extra operand 'foo'` + hint | `1` |
+| Cannot resolve user (POSIX) | stderr: `whoami-toto: cannot find name for user ID <uid>` | `1` |
+| `GetUserNameA` failure (Windows) | stderr: `whoami-toto: GetUserNameA: <reason>` | `1` |
+| Write failure | stderr: `whoami-toto: write: <reason>` | `1` |
 
 `--help` anywhere in `argv` wins over `--version`.
 
@@ -64,7 +71,7 @@ Supporting behaviour:
 | Code | Meaning |
 |------|---------|
 | `0` | Success — username printed (or `--help` / `--version`) |
-| `1` | Error — extra operand, unresolvable UID, or write failure |
+| `1` | Error — extra operand, unresolvable user, or write failure |
 
 ## Project Layout (summary)
 
@@ -75,4 +82,3 @@ tests/     — test_runner.c + test_lookup_*.c / .h → binary tests/test_core
 ```
 
 See `implementation.mdc`, `toolchain-structure.mdc`, and `testing.mdc` for detail.
-

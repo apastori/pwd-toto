@@ -11,26 +11,31 @@ alwaysApply: false
 The Makefile `test` target builds and runs **`tests/test_core`** (or
 `tests/test_core.exe` on Windows).
 
-Tests cover **user lookup logic** — specifically the `getpwuid()`-based
-resolution path in `whoami_toto_lookup.c`. There are **no** subprocess /
-integration tests in-tree; the actual `write()` to stdout is not unit-tested.
+Tests cover **POSIX user lookup** via `getpwuid()` when `pwd.h` is available.
+They do **not** exercise the Win32 `GetUserNameA()` path or the production
+`write()` to stdout. There are **no** subprocess / integration tests in-tree.
+
+When the build defines **`WHOAMI_TOTO_WIN32_LOOKUP`** (no `pwd.h`), each
+`test_lookup_*.c` prints **`SKIP: <name>`** and returns — `make test` still
+exits 0.
 
 ## Layout
 
 | File | Role |
 |------|------|
 | `tests/test_runner.c` | `main()` — invokes all suites in fixed order |
-| `tests/test_lookup_root.c` / `.h` | resolving UID 0 returns `"root"` (skip if not on Linux) |
-| `tests/test_lookup_nobody.c` / `.h` | resolving a known system UID returns a non-empty name |
-| `tests/test_lookup_invalid_uid.c` / `.h` | `getpwuid()` returns NULL for an unmapped UID; documents error path |
+| `tests/test_lookup_nobody.c` / `.h` | `getpwuid(geteuid())` → non-empty name |
+| `tests/test_lookup_root.c` / `.h` | UID 0 → `"root"` (or `SKIP` if not applicable) |
+| `tests/test_lookup_invalid_uid.c` / `.h` | unmapped UID → `getpwuid()` returns NULL |
 
-One scenario per `.c` / `.h` pair; headers declare the test function for
-`test_runner.c`.
+Order in `test_runner.c`: nobody → root → invalid_uid.
+
+One scenario per `.c` / `.h` pair; headers declare `void test_lookup_*_run(void)`.
 
 ## Framework
 
 - No external framework — plain C with `<assert.h>`.
-- Each case prints `PASS: <descriptive name>` on success.
+- Each POSIX case prints `PASS: <descriptive name>` on success.
 - `assert()` failure → `abort()` → non-zero exit from `make test`.
 
 ## Build (from `Makefile`)
@@ -40,27 +45,25 @@ tests/test_core: $(TEST_SRCS) $(HDRS) $(wildcard tests/*.h)
 	$(CC) $(CFLAGS) -o $@ $(TEST_SRCS)
 ```
 
-Tests include `whoami_toto.h` directly; they do **not** link against `src/*.c`.
+Tests do **not** link `src/*.c`. They receive the same `CFLAGS` as the main
+binary (including `WHOAMI_TOTO_WIN32_LOOKUP` when applicable).
 
-## Required cases (behaviour)
+## Required cases (POSIX builds only)
 
-1. **Known UID → non-empty name:** `getpwuid(geteuid())` on the test runner's
-   own process should always succeed and return a non-empty string.
-2. **UID 0 → `"root"`:** on a standard Linux/POSIX system, UID 0 is root.
-   Skip (print `SKIP: …`) if running in a container or as root where the
-   assumption may not hold.
-3. **Unmapped UID → NULL:** pass a UID that is guaranteed not to exist
-   (e.g., `(uid_t)0xFFFFFF00`) and assert that `getpwuid()` returns NULL —
-   documents the error path without calling `exit()`.
-4. **Name length > 0:** the resolved username from `geteuid()` must have
+1. **Known UID → non-empty name:** `getpwuid(geteuid())` succeeds;
    `strlen(pw->pw_name) > 0`.
+2. **UID 0 → `"root"`:** skip with `SKIP: lookup_root` when the mapping
+   does not hold (containers, non-Linux).
+3. **Unmapped UID → NULL:** `getpwuid((uid_t)0xFFFFFF00)` returns NULL.
+4. Never call `exit()` from a test; use `assert()` or `return` only.
 
 ## Adding tests
 
-- Add `tests/test_lookup_<name>.c` + `.h`, declare runner function in `.h`,
-  call from `test_runner.c`, append to `TEST_SRCS` in `Makefile`.
+- Add `tests/test_lookup_<name>.c` + `.h`, declare runner in `.h`, call from
+  `test_runner.c`, append to `TEST_SRCS` in `Makefile`.
+- Wrap POSIX-only code in `#ifndef WHOAMI_TOTO_WIN32_LOOKUP` with a `SKIP`
+  stub in the `#else` branch.
 - Keep tests allocation-free; stack buffers only.
-- Never call `exit()` from a test; use `assert()` or `return` only.
 
 ## Manual smoke tests (not automated)
 
@@ -71,6 +74,5 @@ After `make`:
 ./whoami-toto --version        # expect: whoami-toto <version>, exit 0
 ./whoami-toto --help           # expect: usage text on stdout, exit 0
 ./whoami-toto extra            # expect: error on stderr, exit 1
-sudo ./whoami-toto             # expect: root, exit 0
+sudo ./whoami-toto             # POSIX: expect root; N/A on pure Windows
 ```
-

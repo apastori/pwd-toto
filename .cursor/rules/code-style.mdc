@@ -11,6 +11,7 @@ alwaysApply: false
 - **C11** (`-std=c11`)
 - `-Wall -Wextra -Wpedantic -Werror`
 - `-D_POSIX_C_SOURCE=200809L`
+- `-DWHOAMI_TOTO_WIN32_LOOKUP` when Makefile `pwd.h` probe fails (Windows/Git Bash)
 - Zero warnings — all treated as errors
 
 ## Formatting
@@ -26,41 +27,44 @@ alwaysApply: false
   call `whoami_toto_run()`, and exit. No lookup logic, no formatting logic.
 - **`include/whoami_toto.h`** — version string, exit code enum, and
   `whoami_toto_run()` declaration.
+- **`include/whoami_toto_cli.h`** — CLI flag string macros (`WHOAMI_TOTO_ARG_*`).
 - **One concern per `src/whoami_toto_*.c`** — do not collapse back into a
   monolith without reason.
-- **Platform code:** use `#if defined(_WIN32)` / `#else` for OS-specific
-  behaviour where required.
+- **Platform lookup:** `#ifdef WHOAMI_TOTO_WIN32_LOOKUP` in
+  `whoami_toto_lookup.c` and test sources; do not use bare `#if defined(_WIN32)`
+  alone (Cygwin/MSYS with `pwd.h` should keep the POSIX path).
 
 ## Naming
 
 | Kind | Style | Examples |
 |------|-------|----------|
-| Functions | `snake_case` | `whoami_toto_run`, `lookup_effective_user`, `print_help` |
-| Macros / constants | `UPPER_SNAKE_CASE` | `WHOAMI_TOTO_VERSION_STRING`, `WHOAMI_TOTO_EXIT_OK` |
+| Functions | `snake_case` | `whoami_toto_run`, `argv_has_exact`, `print_help` |
+| Macros / constants | `UPPER_SNAKE_CASE` | `WHOAMI_TOTO_VERSION_STRING`, `WHOAMI_TOTO_ARG_HELP` |
 | Headers | `WHOAMI_TOTO_*_H` guards | `WHOAMI_TOTO_H`, `WHOAMI_TOTO_CLI_H` |
 
 Public API prefix: **`whoami_toto_`** for module entry points.
 
 ## Memory
 
-- **`getpwuid()` result:** do not `free()` — it points to a static internal
-  buffer. Copy `pw->pw_name` into `char buf[LOGIN_NAME_MAX + 1]` on the stack
-  to assemble the line (name + `\n`) before the single `write()`; do not use
-  `strdup()` or other heap allocation on the success path.
+- **POSIX `getpwuid()` result:** do not `free()` — static internal buffer.
+  Copy `pw->pw_name` into `char buf[LOGIN_NAME_MAX + 1]` before the single
+  `write()`; no `strdup()` on the success path.
+- **Win32 path:** stack buffer sized with `UNLEN`; no heap on success path.
 - No heap allocation in the normal (non-error) output path.
 
 ## Output rules (`whoami_toto_lookup.c`)
 
-- Copy the name into `buf[LOGIN_NAME_MAX + 1]`, append `\n`, then one
+- Copy the name into a stack buffer, append `\n`, then one
   `try_write_all(STDOUT_FILENO, buf, namelen + 1)`.
 - No `printf` / `fprintf` / `puts` / `fputs` / `fwrite` for the username output.
-- `exit()` on unrecoverable write error (status 1) inside `whoami_toto_run()` is
-  acceptable — the function does not return on the error path.
+- `exit()` on unrecoverable error inside `whoami_toto_run()` is acceptable.
 
 ## Errors
 
 - **stderr only:** `whoami-toto: <context>: <strerror(errno)>` for system errors.
-- **stderr only:** `whoami-toto: <message>` for user-facing errors (e.g., extra operand).
+- **stderr only:** `whoami-toto: cannot find name for user ID <uid>` (POSIX lookup).
+- **stderr only:** extra-operand message + hint line.
+- `whoami_toto_emit_no_name()` takes **`unsigned int`** (not `uid_t`) for portability.
 - Implemented in `whoami_toto_emit.c`.
 
 ## Comments
@@ -69,21 +73,19 @@ Public API prefix: **`whoami_toto_`** for module entry points.
 - Contract comments on non-trivial functions: preconditions, postconditions,
   return value, error behaviour.
 - Comment non-obvious decisions (platform guards, `getpwuid` static-buffer
-  lifetime); not obvious code.
+  lifetime, Makefile `pwd.h` probe); not obvious code.
 
 ## Tests
 
 - Plain `assert()` — no external test framework.
 - One scenario per `tests/test_lookup_*.c`; runner in `tests/test_runner.c`.
-- Print `PASS: <name>` on success.
+- Print `PASS: <name>` on success; `SKIP: <name>` when `WHOAMI_TOTO_WIN32_LOOKUP`.
 
 ## What not to do
 
 - Do not compile as C++.
-- Do not link libraries beyond libc.
+- Do not link extra libraries beyond **libc** (POSIX) or **`-ladvapi32`** (Win32 lookup).
 - Do not use `gets`, unbounded `scanf`, or ignore `write()` byte counts.
 - Do not add positional-argument handling beyond rejecting extra operands.
 - Do not use `fwrite` for username output — project standard is raw `write()`.
-- Do not call `getpwuid_r` unless thread-safety is explicitly required; the
-  re-entrant variant is unnecessary for a single-threaded tool.
-
+- Do not call `getpwuid_r` unless thread-safety is explicitly required.
