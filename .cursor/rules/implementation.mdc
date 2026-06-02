@@ -1,0 +1,165 @@
+---
+description: Canonical C11 implementation for pwd-toto — module layout, directory lookup, write, and exit behaviour
+globs: ["src/**/*.c", "include/**/*.h"]
+alwaysApply: false
+---
+
+# pwd-toto — Implementation (C11)
+
+## Module layout
+
+| Path | Role |
+|------|------|
+| `include/pwd_toto.h` | `PWD_TOTO_VERSION_STRING`, `PWD_TOTO_EXIT_*` enum, `PWD_TOTO_MODE_*` enum, `pwd_toto_run()` declaration |
+| `include/pwd_toto_emit.h` | `pwd_toto_emit_error()`, `pwd_toto_emit_extra_operand()` |
+| `include/pwd_toto_cli.h` | `PWD_TOTO_ARG_*` flag macros, `scan_args()`, `print_help()`, `print_version()` |
+| `src/main.c` | `main()` only — validate args, dispatch help/version, resolve mode, call `pwd_toto_run()` |
+| `src/pwd_toto_emit.c` | stderr diagnostics |
+| `src/pwd_toto_lookup.c` | `pwd_toto_run()` — POSIX or Win32 directory lookup, then one `write()` |
+| `src/pwd_toto_cli.c` | `argv_has_exact()`, meta-flag scan, mode scan, help/version text |
+
+Each `.c` file opens with a **chain-of-thought comment block** (responsibility,
+syscalls, heap usage, C standard). Preserve that pattern when adding files.
+
+## C standard
+
+**ISO C11** (`-std=c11`), `-D_POSIX_C_SOURCE=200809L` for POSIX.1-2008 where
+available (`getcwd`, `write`, `PATH_MAX`, `getenv`, `stat`, etc.).
+
+Platform selection is via Makefile define **`PWD_TOTO_WIN32_LOOKUP`**
+(set when a compile probe for `<unistd.h>` fails).
+
+## Mode enum
+
+Defined in `include/pwd_toto.h` and passed to `pwd_toto_run()`:
+
+```c
+typedef enum {
+    PWD_TOTO_MODE_LOGICAL  = 0,  /* -L: prefer $PWD (default) */
+    PWD_TOTO_MODE_PHYSICAL = 1   /* -P: always use getcwd()   */
+} pwd_toto_mode_t;
+```
+
+## Directory lookup (`pwd_toto_run`)
+
+### POSIX path (default on Linux/WSL; when `unistd.h` is available)
+
+**Physical mode (`-P`):**
+
+```
+char buf[PATH_MAX + 2];   /* path + '\n' + NUL */
+if (getcwd(buf, PATH_MAX + 1) == NULL)
+    → emit_error("getcwd"), exit 1
+pathlen = strlen(buf)
+buf[pathlen] = '\n'
+try_write_all(STDOUT_FILENO, buf, pathlen + 1)
+```
+
+**Logical mode (`-L`, default):**
+
+```
+const char *env = getenv("PWD");
+if (env is valid)
+    copy env into buf[PATH_MAX + 2], append '\n', write
+else
+    fall back to physical path above (no error message)
+```
+
+Validity check for `$PWD` (all conditions must hold):
+1. Non-NULL and non-empty.
+2. First character is `/` (absolute path).
+3. `stat(env, &st1)` and `stat(".", &st2)` both succeed, and
+   `st1.st_dev == st2.st_dev && st1.st_ino == st2.st_ino`
+   (same inode as the actual CWD — preserves symlink path without lying).
+
+If `$PWD` fails any check, silently fall back to `getcwd()`.
+
+`getenv("PWD")` returns a pointer into the environment; do not `free()` it.
+Copy into the stack buffer before the `write()` call.
+
+`PATH_MAX` fallback: if `<limits.h>` does not define it, use a local
+`#define PWD_TOTO_PATH_BUF 4096` and size all buffers accordingly.
+
+### Windows path (`PWD_TOTO_WIN32_LOOKUP`)
+
+```
+char buf[MAX_PATH + 2];
+DWORD len = GetCurrentDirectoryA(MAX_PATH + 1, buf);
+if (len == 0 || len >= MAX_PATH + 1)
+    → emit_error("GetCurrentDirectoryA"), exit 1
+buf[len] = '\n'
+emit_path_line(buf, len)   /* same buffer + single write path */
+```
+
+Both `-L` and `-P` behave identically on the Win32 path (no `$PWD` distinction).
+`GetCurrentDirectoryA` is in `kernel32`, which MinGW links automatically —
+no explicit `-lkernel32` flag required.
+
+Both POSIX paths share **`emit_path_line()`** and **`try_write_all()`**.
+
+## Argument handling (`src/main.c`, `src/pwd_toto_cli.c`)
+
+Flag macros in `pwd_toto_cli.h`:
+
+- `PWD_TOTO_ARG_HELP` / `PWD_TOTO_ARG_HELP_SHORT` → `--help` / `--h`
+- `PWD_TOTO_ARG_VERSION` / `PWD_TOTO_ARG_VERSION_SHORT` → `--version` / `--v`
+- `PWD_TOTO_ARG_LOGICAL` → `-L`
+- `PWD_TOTO_ARG_PHYSICAL` → `-P`
+
+`scan_args()` drives the full parse in a single pass:
+
+1. Scan **all** `argv[1…]` for help flags → help + exit 0 (**wins** over everything).
+2. Else scan for version flags → `pwd-toto <version>\n` + exit 0.
+3. Else scan `argv[1…]` left-to-right:
+   - `-L` → set mode to `PWD_TOTO_MODE_LOGICAL`
+   - `-P` → set mode to `PWD_TOTO_MODE_PHYSICAL`
+   - any other token (unknown flag or positional argument) →
+     emit extra-operand error + exit 1.
+4. Default mode when neither `-L` nor `-P` appears: `PWD_TOTO_MODE_LOGICAL`.
+
+Last `-L`/`-P` wins when both appear (standard POSIX behaviour).
+
+Error message format for extra operand:
+
+```
+pwd-toto: extra operand 'foo'
+Try 'pwd-toto --help' for more information.
+```
+
+Both lines go to **stderr**.
+
+## Output
+
+- Path line emitted with **one** `write(STDOUT_FILENO, buf, pathlen + 1)`
+  after the path and `\n` are assembled in a stack buffer — no `printf` /
+  `puts` on this path.
+- `--help` and `--version` text may use `printf` / `fputs` to stdout.
+
+## Exit codes
+
+| Code | Constant | Meaning |
+|------|----------|---------|
+| `0` | `PWD_TOTO_EXIT_OK` | Path printed; or `--help` / `--version` |
+| `1` | `PWD_TOTO_EXIT_ERR` | Extra operand, lookup/write failure |
+
+## Error messages
+
+All diagnostics on **stderr**:
+
+- System error: `pwd-toto: <context>: <strerror(errno)>`
+- Extra operand: `pwd-toto: extra operand '<arg>'` + hint line
+
+Never print errors to stdout.
+
+## `try_write_all()` contract
+
+Static helper in `pwd_toto_lookup.c`:
+
+- **Precondition:** `buf != NULL`, `len > 0`
+- **Postcondition:** all `len` bytes written, or process exited
+- On `EINTR`: retry immediately
+- On other errors: `pwd_toto_emit_error("write")`, `exit(PWD_TOTO_EXIT_ERR)`
+
+## Naming
+
+Public run entry point: **`pwd_toto_run(pwd_toto_mode_t mode)`** (not bare `run`).

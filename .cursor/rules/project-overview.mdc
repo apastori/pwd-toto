@@ -1,0 +1,97 @@
+---
+description: Project identity, purpose, and high-level goals for `pwd-toto`
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# pwd-toto — Project Overview
+
+## What This Project Is
+
+`pwd-toto` is a faithful CLI replica of the GNU Core Utilities `pwd` command.
+It prints the **absolute path of the current working directory** to stdout
+(a single line followed by a newline), then exits immediately. It does not loop.
+
+Resolution mode is selected at **runtime** by flag:
+
+| Flag | Mode | Mechanism |
+|------|------|-----------|
+| `-L` (default) | Logical | `$PWD` env variable; falls back to `getcwd()` if invalid |
+| `-P` | Physical | `getcwd()` — resolves all symlinks, canonical on-disk path |
+
+Platform resolution is chosen at **build time** by the Makefile:
+
+| Build | Mechanism | Same as |
+|-------|-----------|---------|
+| POSIX (`unistd.h` available) | `getcwd()` / `getenv("PWD")` | shell built-in `pwd` |
+| Windows fallback (no `unistd.h`) | `GetCurrentDirectoryA()` | current process working directory |
+
+## Binary Name
+
+The compiled binary must always be named **`pwd-toto`**. Never rename it.
+On Windows, MinGW may also emit `pwd-toto.exe`; that is the same program.
+
+## Platforms
+
+| Platform | Build environment | Notes |
+|----------|-------------------|-------|
+| **Linux / WSL** | `gcc`/`clang` + GNU Make | POSIX path: `getcwd()` / `getenv("PWD")`; full unit tests |
+| **Windows** | **MSYS2 UCRT64** or **Git Bash** + UCRT64 `gcc` on `PATH` | Makefile auto-selects Win32 lookup when `unistd.h` is missing |
+| **Git Bash** | Put `/c/msys64/ucrt64/bin` **before** other toolchains on `PATH` | Avoid minimal MinGW without POSIX headers; see `toolchain-structure.mdc` |
+
+Binaries are **not portable** across operating systems — build separately on Linux and on Windows.
+
+## Scope — Keep It Minimal
+
+Supporting behaviour:
+
+- Built-in `--help` / `--h` and `--version` / `--v` (detected anywhere in `argv`; help wins if all appear together)
+- `-L` logical mode (default): use `$PWD` env variable if valid; fall back to `getcwd()` silently
+- `-P` physical mode: always use `getcwd()` (symlinks resolved)
+- Last `-L`/`-P` wins when both appear (standard POSIX left-to-right scan)
+- No arguments → print CWD in logical mode, exit 0
+- Unknown flags or extra positional arguments → **error**, not silent ignore
+- CLI flag strings live in `pwd_toto_cli.h` (`PWD_TOTO_ARG_*`)
+
+**Do not add:**
+
+- Interactive or TUI modes
+- stdin reading
+- Symlink resolution for arbitrary paths (that is `realpath`'s job)
+- Logging or debug output in normal operation
+- Single-dash `-h` / `-v` (only `--help`, `--h`, `--version`, and `--v` are special)
+- Any feature that would break GNU `pwd` behavioural compatibility
+
+## Behavioural Contract
+
+| Invocation | Output | Exit |
+|---|---|---|
+| `pwd-toto` | prints `<cwd>\n` (logical mode) | `0` |
+| `pwd-toto -L` | prints `<$PWD or getcwd fallback>\n` | `0` |
+| `pwd-toto -P` | prints `<getcwd physical path>\n` | `0` |
+| `pwd-toto -L -P` | physical path (`-P` wins as last flag) | `0` |
+| `pwd-toto --version` / `--v` | prints `pwd-toto <version>\n` | `0` |
+| `pwd-toto --help` / `--h` | prints usage on stdout | `0` |
+| `pwd-toto foo` | stderr: `pwd-toto: extra operand 'foo'` + hint | `1` |
+| `getcwd()` failure (POSIX) | stderr: `pwd-toto: getcwd: <reason>` | `1` |
+| `GetCurrentDirectoryA` failure (Windows) | stderr: `pwd-toto: GetCurrentDirectoryA: <reason>` | `1` |
+| Write failure | stderr: `pwd-toto: write: <reason>` | `1` |
+
+`--help` anywhere in `argv` wins over `--version`, `-L`, and `-P`.
+
+## Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Success — path printed (or `--help` / `--version`) |
+| `1` | Error — extra operand, directory resolution failure, or write failure |
+
+## Project Layout (summary)
+
+```
+include/   — pwd_toto.h + pwd_toto_{emit,cli}.h
+src/       — main.c + pwd_toto_{emit,lookup,cli}.c
+tests/     — test_runner.c + test_cwd_*.c / .h → binary tests/test_core
+```
+
+See `implementation.mdc`, `toolchain-structure.mdc`, and `testing.mdc` for detail.

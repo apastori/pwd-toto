@@ -1,0 +1,100 @@
+---
+description: C code style, formatting, naming, and quality rules for pwd-toto
+globs: ["src/**/*.c", "include/**/*.h", "tests/**/*.c", "tests/**/*.h", "Makefile"]
+alwaysApply: false
+---
+
+# Code Style & Quality
+
+## Standard & flags
+
+- **C11** (`-std=c11`)
+- `-Wall -Wextra -Wpedantic -Werror`
+- `-D_POSIX_C_SOURCE=200809L`
+- `-DPWD_TOTO_WIN32_LOOKUP` when Makefile `unistd.h` probe fails (Windows/Git Bash)
+- Zero warnings — all treated as errors
+
+## Formatting
+
+- **Indentation:** 4 spaces. No tabs.
+- **Function definitions:** opening brace on its own line.
+- **Line length:** prefer ≤80 characters where practical.
+- **Files end with a single newline.**
+
+## Module conventions
+
+- **`src/main.c`** stays thin — argument validation, dispatch to help/version,
+  mode resolution (`-L`/`-P`), call `pwd_toto_run()`, and exit.
+  No directory-resolution logic, no formatting logic.
+- **`include/pwd_toto.h`** — version string, exit code enum, mode enum
+  (`PWD_TOTO_MODE_LOGICAL` / `PWD_TOTO_MODE_PHYSICAL`), and
+  `pwd_toto_run()` declaration.
+- **`include/pwd_toto_cli.h`** — CLI flag string macros (`PWD_TOTO_ARG_*`).
+- **One concern per `src/pwd_toto_*.c`** — do not collapse back into a
+  monolith without reason.
+- **Platform lookup:** `#ifdef PWD_TOTO_WIN32_LOOKUP` in
+  `pwd_toto_lookup.c` and test sources; do not use bare `#if defined(_WIN32)`
+  alone (Cygwin/MSYS with `unistd.h` should keep the POSIX path).
+
+## Naming
+
+| Kind | Style | Examples |
+|------|-------|----------|
+| Functions | `snake_case` | `pwd_toto_run`, `argv_has_exact`, `print_help` |
+| Macros / constants | `UPPER_SNAKE_CASE` | `PWD_TOTO_VERSION_STRING`, `PWD_TOTO_ARG_HELP` |
+| Headers | `PWD_TOTO_*_H` guards | `PWD_TOTO_H`, `PWD_TOTO_CLI_H` |
+
+Public API prefix: **`pwd_toto_`** for module entry points.
+
+## Memory
+
+- **POSIX physical path (`getcwd`):** `getcwd(buf, PATH_MAX + 1)` writes into
+  the caller's `char buf[PATH_MAX + 2]` stack buffer (extra byte for `\n`) —
+  no heap. If `PATH_MAX` is not defined by `<limits.h>`, use a local guard
+  `#define PWD_TOTO_PATH_BUF 4096` and size the buffer accordingly.
+- **POSIX logical path (`getenv`):** `getenv("PWD")` returns a pointer into
+  the process environment — do not `free()` it. Copy the value into the same
+  stack buffer before the single `write()`.
+- **Win32 path:** stack buffer sized with `MAX_PATH + 2`; no heap on success path.
+- No heap allocation in the normal (non-error) output path.
+
+## Output rules (`pwd_toto_lookup.c`)
+
+- Copy the path into a stack buffer, append `\n`, then one
+  `try_write_all(STDOUT_FILENO, buf, pathlen + 1)`.
+- No `printf` / `fprintf` / `puts` / `fputs` / `fwrite` for the path output.
+- `exit()` on unrecoverable error inside `pwd_toto_run()` is acceptable.
+
+## Errors
+
+- **stderr only:** `pwd-toto: <context>: <strerror(errno)>` for system errors.
+- **stderr only:** extra-operand message + hint line.
+- Implemented in `pwd_toto_emit.c`.
+
+## Comments
+
+- Chain-of-thought block at top of each `src/*.c` and test file.
+- Contract comments on non-trivial functions: preconditions, postconditions,
+  return value, error behaviour.
+- Comment non-obvious decisions (platform guards, `getcwd` buffer sizing and
+  `PATH_MAX` fallback, `getenv("PWD")` pointer lifetime, `-L` stat-based
+  validity check and fallback logic, Makefile `unistd.h` probe); not
+  obvious code.
+
+## Tests
+
+- Plain `assert()` — no external test framework.
+- One scenario per `tests/test_cwd_*.c`; runner in `tests/test_runner.c`.
+- Print `PASS: <name>` on success; `SKIP: <name>` when `PWD_TOTO_WIN32_LOOKUP`.
+
+## What not to do
+
+- Do not compile as C++.
+- Do not link extra libraries beyond **libc** (POSIX); `GetCurrentDirectoryA`
+  lives in `kernel32`, which MinGW links automatically — no explicit `-l` flag.
+- Do not use `gets`, unbounded `scanf`, or ignore `write()` byte counts.
+- Do not add positional-argument handling beyond rejecting extra operands.
+- Do not use `fwrite` for path output — project standard is raw `write()`.
+- Do not use `realpath()` — `getcwd()` already returns the physical canonical
+  path of the current working directory.
+- Do not use heap allocation (`malloc`/`strdup`) on the normal output path.
