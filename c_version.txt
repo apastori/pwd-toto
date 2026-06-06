@@ -1,0 +1,39 @@
+pwd-toto — C11 / compiler / toolchain notes
+==========================================
+
+Language standard
+-----------------
+ISO C11 (`-std=c11`), with `-D_POSIX_C_SOURCE=200809L` when POSIX headers
+are available.
+
+Compiler flags (release)
+------------------------
+-std=c11 -Wall -Wextra -Wpedantic -Werror
+-D_POSIX_C_SOURCE=200809L -Iinclude -O2
+
+When the Makefile `unistd.h` compile probe fails, the build adds:
+-DPWD_TOTO_WIN32_LOOKUP
+
+Debug target (`make debug`) additionally uses:
+-g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer
+
+Toolchain selection
+-------------------
+GNU Make picks `gcc` if available on PATH, otherwise `clang`. On Windows
+(`OS=Windows_NT`), if `C:/msys64/ucrt64/bin/gcc` exists it is preferred
+so Git Bash does not select a minimal MinGW without POSIX headers.
+
+Platform probe
+--------------
+Before compiling, the Makefile preprocesses `#include <unistd.h>`:
+
+- Probe succeeds → POSIX lookup (`getcwd`, `getenv("PWD")`, `stat`).
+- Probe fails   → Win32 lookup (`GetCurrentDirectoryA`).
+
+Recommended environments
+------------------------
+Linux / WSL:  gcc or clang + GNU Make
+Windows:      MSYS2 UCRT64 or Git Bash with UCRT64 gcc early on PATH:
+              pacman -S make mingw-w64-ucrt-x86_64-gcc
+
+Binaries are not portable across operating systems — build on each target.
