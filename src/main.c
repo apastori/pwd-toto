@@ -22,18 +22,18 @@ int main(int argc, char *argv[])
     result = scan_args(argc, argv, &mode, &bad_operand);
 
     switch (result) {
-    case PWD_TOTO_SCAN_HELP:
-        print_help();
-        return PWD_TOTO_EXIT_OK;
-    case PWD_TOTO_SCAN_VERSION:
-        print_version();
-        return PWD_TOTO_EXIT_OK;
-    case PWD_TOTO_SCAN_ERR:
-        pwd_toto_emit_extra_operand(bad_operand);
-        return PWD_TOTO_EXIT_ERR;
-    case PWD_TOTO_SCAN_RUN:
-        pwd_toto_run(mode);
-        return PWD_TOTO_EXIT_OK;
+        case PWD_TOTO_SCAN_HELP:
+            print_help();
+            return PWD_TOTO_EXIT_OK;
+        case PWD_TOTO_SCAN_VERSION:
+            print_version();
+            return PWD_TOTO_EXIT_OK;
+        case PWD_TOTO_SCAN_ERR:
+            pwd_toto_emit_extra_operand(bad_operand);
+            return PWD_TOTO_EXIT_ERR;
+        case PWD_TOTO_SCAN_RUN:
+            pwd_toto_run(mode);
+            return PWD_TOTO_EXIT_OK;
     }
 
     return PWD_TOTO_EXIT_ERR;
