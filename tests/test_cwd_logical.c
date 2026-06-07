@@ -8,6 +8,7 @@
  */
 
 #include "test_cwd_logical.h"
+#include "test_path.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +26,7 @@ void test_cwd_logical_run(void)
         return;
     }
 
-    assert(pwd[0] == '/');
+    assert(test_path_is_absolute(pwd));
 
     puts("PASS: cwd_logical");
 }

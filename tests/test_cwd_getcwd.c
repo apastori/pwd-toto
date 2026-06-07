@@ -8,6 +8,7 @@
  */
 
 #include "test_cwd_getcwd.h"
+#include "test_path.h"
 
 #include <stdio.h>
 
@@ -30,7 +31,7 @@ void test_cwd_getcwd_run(void)
 
     assert(getcwd(buf, sizeof(buf)) != NULL);
     assert(buf[0] != '\0');
-    assert(buf[0] == '/');
+    assert(test_path_is_absolute(buf));
 
     puts("PASS: cwd_getcwd");
 }

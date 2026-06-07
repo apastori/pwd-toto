@@ -87,4 +87,6 @@ pwd-toto/
 ```
 
 Windows builds without `unistd.h` skip POSIX unit tests (`SKIP:` lines);
-`make test` still exits 0.
+`make test` still exits 0. When built with MinGW on Windows (POSIX probe
+succeeds), unit tests accept both `/`-prefixed and native `C:\` absolute
+paths.
