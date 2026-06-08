@@ -42,16 +42,28 @@ UCRT64, Git Bash, cmd, and PowerShell.
 |---|---|
 | `pwd-toto` | Print CWD in logical mode (default), exit 0 |
 | `pwd-toto -L` | Logical: print `$PWD` if valid, else `getcwd()` fallback |
-| `pwd-toto -P` | Physical: always `getcwd()` (symlinks resolved) |
+| `pwd-toto -P` | Physical: `getcwd()` on Linux/WSL; on native Windows resolves symlinks/junctions to the on-disk path |
 | `pwd-toto -L -P` | Physical path (`-P` wins as last flag) |
 | `pwd-toto --help` / `--h` | Usage on stdout, exit 0 |
 | `pwd-toto --version` / `--v` | `pwd-toto <version>` on stdout, exit 0 |
 | `pwd-toto foo` | Error on stderr + hint, exit 1 |
 
-`-L` and `-P` behave identically on the Win32 lookup path (no `$PWD`
-distinction). `--help` anywhere in `argv` wins over `--version` and mode
+On native Windows, `-L` may show the path used to `cd` (including symlink
+or junction directory names); `-P` resolves those to the canonical on-disk
+path. The Win32 lookup build (`unistd.h` absent) has no `$PWD` distinction
+for `-L`. `--help` anywhere in `argv` wins over `--version` and mode
 flags. Unknown flags or extra positional arguments are rejected with an
 error.
+
+**Manual symlink smoke (Windows, elevated shell or Developer Mode):**
+
+```sh
+mkdir C:\tmp\real
+mklink /D C:\tmp\link C:\tmp\real
+cd C:\tmp\link
+./pwd-toto      # expect: C:\tmp\link
+./pwd-toto -P   # expect: C:\tmp\real
+```
 
 ## Exit codes
 
