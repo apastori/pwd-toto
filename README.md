@@ -50,18 +50,30 @@ UCRT64, Git Bash, cmd, and PowerShell.
 
 On native Windows, `-L` may show the path used to `cd` (including symlink
 or junction directory names); `-P` resolves those to the canonical on-disk
-path. The Win32 lookup build (`unistd.h` absent) has no `$PWD` distinction
-for `-L`. `--help` anywhere in `argv` wins over `--version` and mode
-flags. Unknown flags or extra positional arguments are rejected with an
-error.
+path. In Git Bash (`MSYSTEM` set), `-L` trusts `$PWD` and prints it as
+`C:\...`, so native `mklink` symlinks show the link path while `-P` still
+resolves to the target. The Win32 lookup build (`unistd.h` absent) has no
+`$PWD` distinction for `-L` except under Git Bash/MSYS2. `--help` anywhere
+in `argv` wins over `--version` and mode flags. Unknown flags or extra
+positional arguments are rejected with an error.
 
-**Manual symlink smoke (Windows, elevated shell or Developer Mode):**
+**Manual symlink smoke — CMD/PowerShell (elevated shell or Developer Mode):**
 
 ```sh
 mkdir C:\tmp\real
 mklink /D C:\tmp\link C:\tmp\real
 cd C:\tmp\link
 ./pwd-toto      # expect: C:\tmp\link
+./pwd-toto -P   # expect: C:\tmp\real
+```
+
+**Manual symlink smoke — Git Bash (native `mklink` symlink):**
+
+```sh
+# Create link once in CMD/PowerShell: mklink /D C:\tmp\link C:\tmp\real
+cd /c/tmp/link
+./pwd-toto      # expect: C:\tmp\link
+./pwd-toto -L   # expect: C:\tmp\link
 ./pwd-toto -P   # expect: C:\tmp\real
 ```
 
