@@ -9,7 +9,7 @@
  * Standard: ISO C11.
  */
 
-#include "pwd_toto.h"
+#include "pwd_toto_lookup.h"
 #include "pwd_toto_emit.h"
 
 #include <errno.h>
@@ -23,11 +23,6 @@
 #define PWD_TOTO_PATH_MAX PWD_TOTO_PATH_BUF
 #else
 #define PWD_TOTO_PATH_MAX PATH_MAX
-#endif
-
-#if defined(PWD_TOTO_WIN32_LOOKUP) \
-    || (defined(_WIN32) && !defined(__CYGWIN__) && !defined(__MSYS__))
-#define PWD_TOTO_HAS_NATIVE_WIN_PHYSICAL 1
 #endif
 
 #ifdef PWD_TOTO_WIN32_LOOKUP

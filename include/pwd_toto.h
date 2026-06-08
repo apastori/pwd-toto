@@ -13,6 +13,4 @@ typedef enum {
     PWD_TOTO_MODE_PHYSICAL = 1
 } pwd_toto_mode_t;
 
-void pwd_toto_run(pwd_toto_mode_t mode);
-
 #endif /* PWD_TOTO_H */

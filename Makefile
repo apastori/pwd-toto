@@ -26,10 +26,12 @@ DEBUG_CFLAGS := $(CFLAGS) -g -O1 -fsanitize=address,undefined \
     -fno-omit-frame-pointer
 
 SRCS := src/main.c src/pwd_toto_emit.c src/pwd_toto_lookup.c src/pwd_toto_cli.c
-HDRS := include/pwd_toto.h include/pwd_toto_emit.h include/pwd_toto_cli.h
+HDRS := include/pwd_toto.h include/pwd_toto_emit.h include/pwd_toto_cli.h \
+    include/pwd_toto_lookup.h
 
 TEST_SRCS := tests/test_runner.c tests/test_cwd_getcwd.c \
-    tests/test_cwd_logical.c tests/test_cwd_physical.c
+    tests/test_cwd_logical.c tests/test_cwd_physical.c \
+    tests/test_cwd_win_symlink_physical.c
 
 .PHONY: all debug test clean install
 

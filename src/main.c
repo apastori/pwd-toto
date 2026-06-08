@@ -10,6 +10,7 @@
 #include "pwd_toto.h"
 #include "pwd_toto_cli.h"
 #include "pwd_toto_emit.h"
+#include "pwd_toto_lookup.h"
 
 #include <stdlib.h>
 

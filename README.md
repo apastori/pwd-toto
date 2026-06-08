@@ -85,7 +85,8 @@ pwd-toto/
 ├── include/
 │   ├── pwd_toto.h
 │   ├── pwd_toto_emit.h
-│   └── pwd_toto_cli.h
+│   ├── pwd_toto_cli.h
+│   └── pwd_toto_lookup.h
 ├── src/
 │   ├── main.c
 │   ├── pwd_toto_emit.c
@@ -95,7 +96,8 @@ pwd-toto/
     ├── test_runner.c
     ├── test_cwd_getcwd.c / .h
     ├── test_cwd_logical.c / .h
-    └── test_cwd_physical.c / .h  →  tests/test_core
+    ├── test_cwd_physical.c / .h
+    └── test_cwd_win_symlink_physical.c / .h  →  tests/test_core
 ```
 
 Windows builds without `unistd.h` skip POSIX unit tests (`SKIP:` lines);
