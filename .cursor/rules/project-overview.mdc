@@ -14,17 +14,17 @@ It prints the **absolute path of the current working directory** to stdout
 
 Resolution mode is selected at **runtime** by flag:
 
-| Flag | Mode | Mechanism |
-|------|------|-----------|
-| `-L` (default) | Logical | `$PWD` env variable; falls back to `getcwd()` if invalid |
-| `-P` | Physical | `getcwd()` — resolves all symlinks, canonical on-disk path |
+| Flag | Mode | Linux / WSL | Native Windows (UCRT64) | Win32 fallback (`unistd.h` absent) |
+|------|------|-------------|-------------------------|-------------------------------------|
+| `-L` (default) | Logical | `$PWD` if stat-valid, else `getcwd()` | `$PWD` via `MSYSTEM`, else `GetCurrentDirectoryA()` | `GetCurrentDirectoryA()`; Git Bash uses `$PWD` when `MSYSTEM` set |
+| `-P` | Physical | `getcwd()` (symlinks resolved) | `GetFinalPathNameByHandleA` on `.` | Same Win32 physical resolver |
 
-Platform resolution is chosen at **build time** by the Makefile:
+Platform lookup is chosen at **build time** by the Makefile `unistd.h` probe:
 
-| Build | Mechanism | Same as |
-|-------|-----------|---------|
-| POSIX (`unistd.h` available) | `getcwd()` / `getenv("PWD")` | shell built-in `pwd` |
-| Windows fallback (no `unistd.h`) | `GetCurrentDirectoryA()` | current process working directory |
+| Build | Mechanism |
+|-------|-----------|
+| POSIX (`unistd.h` available) | POSIX branch in `pwd_toto_lookup.c`; on native Windows also uses Win32 APIs for `-P` and Git Bash `-L` |
+| Windows fallback (no `unistd.h`) | `PWD_TOTO_WIN32_LOOKUP` — `GetCurrentDirectoryA()` / `GetFinalPathNameByHandleA()` |
 
 ## Binary Name
 
@@ -35,9 +35,9 @@ On Windows, MinGW may also emit `pwd-toto.exe`; that is the same program.
 
 | Platform | Build environment | Notes |
 |----------|-------------------|-------|
-| **Linux / WSL** | `gcc`/`clang` + GNU Make | POSIX path: `getcwd()` / `getenv("PWD")`; full unit tests |
-| **Windows** | **MSYS2 UCRT64** or **Git Bash** + UCRT64 `gcc` on `PATH` | Makefile auto-selects Win32 lookup when `unistd.h` is missing |
-| **Git Bash** | Put `/c/msys64/ucrt64/bin` **before** other toolchains on `PATH` | Avoid minimal MinGW without POSIX headers; see `toolchain-structure.mdc` |
+| **Linux / WSL** | `gcc`/`clang` + GNU Make | POSIX `getcwd()` / `$PWD` stat check; full unit tests |
+| **Windows** | **MSYS2 UCRT64** or **Git Bash** + UCRT64 `gcc` on `PATH` | Native `C:\...` output; `-P` resolves symlinks/junctions |
+| **Git Bash** | Put `/c/msys64/ucrt64/bin` **before** other toolchains on `PATH` | `-L` trusts `$PWD` (as `C:\...`) when `MSYSTEM` is set |
 
 Binaries are **not portable** across operating systems — build separately on Linux and on Windows.
 
@@ -46,8 +46,8 @@ Binaries are **not portable** across operating systems — build separately on L
 Supporting behaviour:
 
 - Built-in `--help` / `--h` and `--version` / `--v` (detected anywhere in `argv`; help wins if all appear together)
-- `-L` logical mode (default): use `$PWD` env variable if valid; fall back to `getcwd()` silently
-- `-P` physical mode: always use `getcwd()` (symlinks resolved)
+- `-L` logical mode (default): `$PWD` when valid; on Git Bash/MSYS2 with `MSYSTEM`, trust `$PWD` for native symlinks
+- `-P` physical mode: canonical on-disk path (`getcwd()` on Linux; `GetFinalPathNameByHandleA` on native Windows)
 - Last `-L`/`-P` wins when both appear (standard POSIX left-to-right scan)
 - No arguments → print CWD in logical mode, exit 0
 - Unknown flags or extra positional arguments → **error**, not silent ignore
@@ -67,14 +67,14 @@ Supporting behaviour:
 | Invocation | Output | Exit |
 |---|---|---|
 | `pwd-toto` | prints `<cwd>\n` (logical mode) | `0` |
-| `pwd-toto -L` | prints `<$PWD or getcwd fallback>\n` | `0` |
-| `pwd-toto -P` | prints `<getcwd physical path>\n` | `0` |
+| `pwd-toto -L` | logical path (see mode table above) | `0` |
+| `pwd-toto -P` | physical / canonical path | `0` |
 | `pwd-toto -L -P` | physical path (`-P` wins as last flag) | `0` |
 | `pwd-toto --version` / `--v` | prints `pwd-toto <version>\n` | `0` |
 | `pwd-toto --help` / `--h` | prints usage on stdout | `0` |
 | `pwd-toto foo` | stderr: `pwd-toto: extra operand 'foo'` + hint | `1` |
 | `getcwd()` failure (POSIX) | stderr: `pwd-toto: getcwd: <reason>` | `1` |
-| `GetCurrentDirectoryA` failure (Windows) | stderr: `pwd-toto: GetCurrentDirectoryA: <reason>` | `1` |
+| Win32 lookup failure | stderr: `pwd-toto: GetCurrentDirectoryA` / `CreateFile` / `GetFinalPathNameByHandleA: <reason>` | `1` |
 | Write failure | stderr: `pwd-toto: write: <reason>` | `1` |
 
 `--help` anywhere in `argv` wins over `--version`, `-L`, and `-P`.
@@ -89,9 +89,9 @@ Supporting behaviour:
 ## Project Layout (summary)
 
 ```
-include/   — pwd_toto.h + pwd_toto_{emit,cli}.h
+include/   — pwd_toto.h + pwd_toto_{emit,cli,lookup}.h
 src/       — main.c + pwd_toto_{emit,lookup,cli}.c
-tests/     — test_runner.c + test_cwd_*.c / .h → binary tests/test_core
+tests/     — test_runner.c + test_cwd_*.c / .h + test_path.h → tests/test_core
 ```
 
 See `implementation.mdc`, `toolchain-structure.mdc`, and `testing.mdc` for detail.

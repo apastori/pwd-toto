@@ -23,13 +23,15 @@ Keep `README.md` user-focused. Align with `project-overview.mdc` and `implementa
 
 3. **Usage**
    - No arguments → current working directory (logical mode, default)
-   - `-L` — logical: print `$PWD` if valid, else fall back to `getcwd()`
-   - `-P` — physical: always use `getcwd()` (symlinks resolved)
+   - `-L` — logical path (see platform notes below)
+   - `-P` — physical: `getcwd()` on Linux/WSL; native Windows resolves symlinks/junctions
    - Last `-L`/`-P` wins when both appear
    - `--help` / `--h` and `--version` / `--v` (not single-dash `-h` / `-v`)
    - Help anywhere in argv wins over version and mode flags
    - Unknown flags or extra positional arguments → error + hint, exit 1
-   - Note: `-L` and `-P` behave identically on the Win32 path (no `$PWD` distinction)
+   - **Native Windows:** `-L` shows path used to `cd` (including symlink names);
+     Git Bash (`MSYSTEM` set) prints `$PWD` as `C:\...`; `-P` resolves to target
+   - Manual symlink smoke blocks for CMD/PowerShell and Git Bash
 
 4. **Exit codes**
    - `0`: success — path printed (or `--help` / `--version`)
@@ -37,10 +39,10 @@ Keep `README.md` user-focused. Align with `project-overview.mdc` and `implementa
    - stderr: `pwd-toto: <context>: <reason>` for system errors
 
 5. **Layout** — brief tree matching actual repo (include `LICENSE.txt`, `c_version.txt`):
-   - `include/pwd_toto.h` + `pwd_toto_{emit,cli}.h`
+   - `include/pwd_toto.h` + `pwd_toto_{emit,cli,lookup}.h`
    - `src/main.c` + `pwd_toto_{emit,lookup,cli}.c`
-   - `tests/test_runner.c` + `test_cwd_*.c` → `tests/test_core`
-   - Note that Windows builds without `unistd.h` skip POSIX unit tests (`SKIP:`)
+   - `tests/test_runner.c` + `test_cwd_*.c` + `test_path.h` → `tests/test_core`
+   - Note: Win32-only builds skip POSIX tests (`SKIP:`); MinGW tests accept `C:\` paths
 
 ## Do not document in README
 
@@ -48,7 +50,7 @@ Keep `README.md` user-focused. Align with `project-overview.mdc` and `implementa
 - `-Werror` flag rationale (lives in `Makefile` comments)
 - Author/licence banners on `--version` (binary prints `pwd-toto <version>` only)
 - `argv_has_exact()` or other static helper names unless briefly needed for contributors
-- The stat-based `$PWD` validity check (implementation detail)
+- The stat-based `$PWD` validity check or `MSYSTEM` runtime detection (implementation detail)
 
 ## Style
 

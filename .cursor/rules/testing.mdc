@@ -12,13 +12,13 @@ The Makefile `test` target builds and runs **`tests/test_core`** (or
 `tests/test_core.exe` on Windows).
 
 Tests cover **POSIX directory resolution** via `getcwd()` and `getenv("PWD")`
-when `unistd.h` is available. They do **not** exercise the Win32
-`GetCurrentDirectoryA()` path or the production `write()` to stdout.
+when `unistd.h` is available, plus **native Windows symlink physical resolution**
+when `PWD_TOTO_HAS_NATIVE_WIN_PHYSICAL` is defined. They do **not** exercise
+the production `write()` to stdout or Git Bash `$PWD` logical-mode paths.
 There are **no** subprocess / integration tests in-tree.
 
-When the build defines **`PWD_TOTO_WIN32_LOOKUP`** (no `unistd.h`), each
-`test_cwd_*.c` prints **`SKIP: <name>`** and returns — `make test` still
-exits 0.
+When the build defines **`PWD_TOTO_WIN32_LOOKUP`** (no `unistd.h`), POSIX
+`test_cwd_*.c` suites print **`SKIP:`** and return — `make test` still exits 0.
 
 ## Layout
 
@@ -28,15 +28,17 @@ exits 0.
 | `tests/test_cwd_getcwd.c` / `.h` | `getcwd()` returns a non-empty absolute path |
 | `tests/test_cwd_logical.c` / `.h` | `getenv("PWD")` is set and is an absolute path |
 | `tests/test_cwd_physical.c` / `.h` | physical path from `getcwd()` matches `stat(".")` inode |
+| `tests/test_cwd_win_symlink_physical.c` / `.h` | native Win `-P`: logical vs physical differ inside a directory symlink |
+| `tests/test_path.h` | `test_path_is_absolute()` — accepts `/` and `C:\` paths on MinGW |
 
-Order in `test_runner.c`: getcwd → logical → physical.
+Order in `test_runner.c`: getcwd → logical → physical → win_symlink_physical.
 
 One scenario per `.c` / `.h` pair; headers declare `void test_cwd_*_run(void)`.
 
 ## Framework
 
 - No external framework — plain C with `<assert.h>`.
-- Each POSIX case prints `PASS: <descriptive name>` on success.
+- Each passing case prints `PASS: <descriptive name>` on success.
 - `assert()` failure → `abort()` → non-zero exit from `make test`.
 
 ## Build (from `Makefile`)
@@ -47,18 +49,32 @@ tests/test_core: $(TEST_SRCS) $(HDRS) $(wildcard tests/*.h)
 ```
 
 Tests do **not** link `src/*.c`. They receive the same `CFLAGS` as the main
-binary (including `PWD_TOTO_WIN32_LOOKUP` when applicable).
+binary (including `PWD_TOTO_WIN32_LOOKUP` when applicable). The Win32 symlink
+suite includes `pwd_toto_lookup.h` for `PWD_TOTO_HAS_NATIVE_WIN_PHYSICAL`.
 
-## Required cases (POSIX builds only)
+## Required cases
+
+### POSIX builds (`#ifndef PWD_TOTO_WIN32_LOOKUP`)
 
 1. **`getcwd` returns valid path:** `getcwd(buf, sizeof(buf))` succeeds;
-   `buf` is non-empty and `buf[0] == '/'`.
-2. **`$PWD` is absolute:** `getenv("PWD")` returns non-NULL and the value
-   starts with `/`; print `SKIP: cwd_logical` if `$PWD` is unset.
-3. **Physical path consistency:** `getcwd(buf, ...)` succeeds and
-   `stat(buf, &st1)` and `stat(".", &st2)` yield identical `st_dev`/`st_ino`
-   (confirms the returned path resolves to the actual working directory inode).
+   non-empty; absolute (`/` on Linux, or `C:\` on native MinGW via
+   `test_path_is_absolute()`).
+2. **`$PWD` is absolute:** `getenv("PWD")` non-NULL and absolute; `SKIP: cwd_logical`
+   if `$PWD` is unset.
+3. **Physical path consistency:** `getcwd` + `stat(buf)` + `stat(".")` share
+   `st_dev`/`st_ino`.
 4. Never call `exit()` from a test; use `assert()` or `return` only.
+
+### Native Windows (`PWD_TOTO_HAS_NATIVE_WIN_PHYSICAL`)
+
+5. **`cwd_win_symlink_physical`:** create temp dir + `CreateSymbolicLinkA`,
+   `cd` into link, assert `GetCurrentDirectoryA` (logical) differs from
+   `GetFinalPathNameByHandleA` on `.` (physical). `SKIP` if symlink creation
+   fails (needs Developer Mode or elevated shell).
+
+### Win32-only builds (`PWD_TOTO_WIN32_LOOKUP`)
+
+All POSIX suites and the Win32 symlink suite print `SKIP:`.
 
 ## Adding tests
 
@@ -74,11 +90,12 @@ After `make`:
 
 ```sh
 ./pwd-toto                 # expect: current directory, exit 0
-./pwd-toto -L              # expect: $PWD value (or getcwd fallback), exit 0
-./pwd-toto -P              # expect: getcwd physical path, exit 0
+./pwd-toto -L              # expect: logical path, exit 0
+./pwd-toto -P              # expect: physical path, exit 0
 ./pwd-toto -L -P           # expect: physical path (-P wins), exit 0
 ./pwd-toto --version       # expect: pwd-toto <version>, exit 0
 ./pwd-toto --help          # expect: usage text on stdout, exit 0
 ./pwd-toto extra           # expect: error on stderr, exit 1
-sudo ./pwd-toto            # POSIX: same CWD (sudo does not change directory)
 ```
+
+**Windows symlink smoke (CMD/PowerShell or Git Bash):** see `README.md`.

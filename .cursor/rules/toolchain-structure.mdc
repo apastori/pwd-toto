@@ -23,7 +23,7 @@ When the `unistd.h` probe fails, the Makefile adds:
 
 ```
 -DPWD_TOTO_WIN32_LOOKUP
-# no extra -l flag — GetCurrentDirectoryA is in kernel32, auto-linked by MinGW
+# no extra -l flag — Win32 APIs are in kernel32, auto-linked by MinGW
 ```
 
 Debug target adds `-g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer`.
@@ -43,18 +43,17 @@ On **`OS=Windows_NT`**, if `C:/msys64/ucrt64/bin/gcc` exists, it becomes `CC`
 
 Before compiling, the Makefile preprocesses `#include <unistd.h>`:
 
-- **Probe succeeds** → POSIX lookup in `pwd_toto_lookup.c`; full unit tests.
-- **Probe fails** → `-DPWD_TOTO_WIN32_LOOKUP`; tests print `SKIP`.
+- **Probe succeeds** → POSIX branch in `pwd_toto_lookup.c`; on native Windows
+  also enables `PWD_TOTO_HAS_NATIVE_WIN_PHYSICAL` for Win32 `-P` / Git Bash `-L`.
+- **Probe fails** → `-DPWD_TOTO_WIN32_LOOKUP`; POSIX unit tests print `SKIP`.
 
 Typical outcomes:
 
 | Environment | Probe | Lookup |
 |-------------|-------|--------|
-| Linux / WSL | success | `getcwd()` / `getenv("PWD")` |
-| MSYS2 UCRT64 with full gcc | success or fail* | depends on installed headers |
-| Git Bash (minimal MinGW) | fail | `GetCurrentDirectoryA()` |
-
-\*Some MSYS2 installs lack full POSIX headers even with UCRT64 gcc; the Win32 path still builds.
+| Linux / WSL | success | POSIX `getcwd()` / `$PWD` stat check |
+| MSYS2 UCRT64 with full gcc | success | POSIX branch + native Win32 APIs |
+| Git Bash (minimal MinGW) | fail | `GetCurrentDirectoryA()` / `GetFinalPathNameByHandleA()` |
 
 ## Build system
 
@@ -70,14 +69,16 @@ Typical outcomes:
 
 **Main sources:** `src/main.c`, `src/pwd_toto_emit.c`, `src/pwd_toto_lookup.c`, `src/pwd_toto_cli.c`
 
-**Test sources:** `tests/test_runner.c`, `tests/test_cwd_getcwd.c`, `tests/test_cwd_logical.c`, `tests/test_cwd_physical.c`
+**Test sources:** `tests/test_runner.c`, `tests/test_cwd_getcwd.c`,
+`tests/test_cwd_logical.c`, `tests/test_cwd_physical.c`,
+`tests/test_cwd_win_symlink_physical.c`
 
 ## Dependencies
 
 - **POSIX builds:** libc only (`unistd.h`, `stdlib.h`, `limits.h`, `sys/stat.h`,
   `write`, `getcwd`, `getenv`, `stat`, etc.).
-- **Win32 lookup builds:** libc + `kernel32` (auto-linked by MinGW;
-  no explicit `-lkernel32` flag needed).
+- **Win32 lookup / native Windows physical path:** libc + `kernel32`
+  (auto-linked by MinGW; no explicit `-lkernel32` flag).
 
 ## Directory layout
 
@@ -91,7 +92,8 @@ pwd-toto/
 ├── include/
 │   ├── pwd_toto.h
 │   ├── pwd_toto_emit.h
-│   └── pwd_toto_cli.h
+│   ├── pwd_toto_cli.h
+│   └── pwd_toto_lookup.h
 ├── src/
 │   ├── main.c
 │   ├── pwd_toto_emit.c
@@ -99,9 +101,11 @@ pwd-toto/
 │   └── pwd_toto_cli.c
 └── tests/
     ├── test_runner.c
+    ├── test_path.h
     ├── test_cwd_getcwd.c / .h
     ├── test_cwd_logical.c / .h
-    └── test_cwd_physical.c / .h
+    ├── test_cwd_physical.c / .h
+    └── test_cwd_win_symlink_physical.c / .h
 ```
 
 Build artefacts (`pwd-toto`, `pwd-toto.exe`, `tests/test_core`,
@@ -139,5 +143,4 @@ PATH="/c/msys64/ucrt64/bin:$PATH" make
 ## Linking notes
 
 - `main()` lives only in `src/main.c`.
-- Tests **do not** link `src/*.c`; they call `getcwd()`, `getenv()`, and
-  `stat()` directly on POSIX builds.
+- Tests **do not** link `src/*.c`; they call POSIX APIs and Win32 APIs directly.

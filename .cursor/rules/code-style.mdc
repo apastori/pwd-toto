@@ -27,14 +27,16 @@ alwaysApply: false
   mode resolution (`-L`/`-P`), call `pwd_toto_run()`, and exit.
   No directory-resolution logic, no formatting logic.
 - **`include/pwd_toto.h`** — version string, exit code enum, mode enum
-  (`PWD_TOTO_MODE_LOGICAL` / `PWD_TOTO_MODE_PHYSICAL`), and
-  `pwd_toto_run()` declaration.
+  (`PWD_TOTO_MODE_LOGICAL` / `PWD_TOTO_MODE_PHYSICAL`).
+- **`include/pwd_toto_lookup.h`** — `pwd_toto_run()` declaration;
+  `PWD_TOTO_HAS_NATIVE_WIN_PHYSICAL` when applicable.
 - **`include/pwd_toto_cli.h`** — CLI flag string macros (`PWD_TOTO_ARG_*`).
 - **One concern per `src/pwd_toto_*.c`** — do not collapse back into a
   monolith without reason.
-- **Platform lookup:** `#ifdef PWD_TOTO_WIN32_LOOKUP` in
-  `pwd_toto_lookup.c` and test sources; do not use bare `#if defined(_WIN32)`
-  alone (Cygwin/MSYS with `unistd.h` should keep the POSIX path).
+- **Platform lookup:** `#ifdef PWD_TOTO_WIN32_LOOKUP` and
+  `PWD_TOTO_HAS_NATIVE_WIN_PHYSICAL` in `pwd_toto_lookup.c` and test sources;
+  do not use bare `#if defined(_WIN32)` alone for production lookup (Cygwin/MSYS
+  with `unistd.h` keep the POSIX path). Tests may use `_WIN32` in `test_path.h`.
 
 ## Naming
 
@@ -42,7 +44,7 @@ alwaysApply: false
 |------|-------|----------|
 | Functions | `snake_case` | `pwd_toto_run`, `argv_has_exact`, `print_help` |
 | Macros / constants | `UPPER_SNAKE_CASE` | `PWD_TOTO_VERSION_STRING`, `PWD_TOTO_ARG_HELP` |
-| Headers | `PWD_TOTO_*_H` guards | `PWD_TOTO_H`, `PWD_TOTO_CLI_H` |
+| Headers | `PWD_TOTO_*_H` guards | `PWD_TOTO_H`, `PWD_TOTO_LOOKUP_H` |
 
 Public API prefix: **`pwd_toto_`** for module entry points.
 
@@ -55,7 +57,9 @@ Public API prefix: **`pwd_toto_`** for module entry points.
 - **POSIX logical path (`getenv`):** `getenv("PWD")` returns a pointer into
   the process environment — do not `free()` it. Copy the value into the same
   stack buffer before the single `write()`.
-- **Win32 path:** stack buffer sized with `MAX_PATH + 2`; no heap on success path.
+- **Native Windows physical path:** stack buffer up to 32 KiB for
+  `GetFinalPathNameByHandleA`; no heap on success path.
+- **Win32 logical fallback:** `GetCurrentDirectoryA` into `MAX_PATH + 2` buffer.
 - No heap allocation in the normal (non-error) output path.
 
 ## Output rules (`pwd_toto_lookup.c`)
@@ -76,25 +80,26 @@ Public API prefix: **`pwd_toto_`** for module entry points.
 - Chain-of-thought block at top of each `src/*.c` and test file.
 - Contract comments on non-trivial functions: preconditions, postconditions,
   return value, error behaviour.
-- Comment non-obvious decisions (platform guards, `getcwd` buffer sizing and
-  `PATH_MAX` fallback, `getenv("PWD")` pointer lifetime, `-L` stat-based
-  validity check and fallback logic, Makefile `unistd.h` probe); not
+- Comment non-obvious decisions (platform guards, `getcwd` buffer sizing,
+  `PATH_MAX` fallback, `$PWD` stat check vs Git Bash `MSYSTEM` trust,
+  `GetFinalPathNameByHandleA` for `-P`, Makefile `unistd.h` probe); not
   obvious code.
 
 ## Tests
 
 - Plain `assert()` — no external test framework.
 - One scenario per `tests/test_cwd_*.c`; runner in `tests/test_runner.c`.
-- Print `PASS: <name>` on success; `SKIP: <name>` when `PWD_TOTO_WIN32_LOOKUP`.
+- Print `PASS: <name>` on success; `SKIP: <name>` when platform preconditions fail.
+- `tests/test_path.h` for cross-platform absolute-path checks on MinGW.
 
 ## What not to do
 
 - Do not compile as C++.
-- Do not link extra libraries beyond **libc** (POSIX); `GetCurrentDirectoryA`
-  lives in `kernel32`, which MinGW links automatically — no explicit `-l` flag.
+- Do not link extra libraries beyond **libc** (POSIX); Win32 APIs live in
+  `kernel32`, auto-linked by MinGW — no explicit `-l` flag.
 - Do not use `gets`, unbounded `scanf`, or ignore `write()` byte counts.
 - Do not add positional-argument handling beyond rejecting extra operands.
 - Do not use `fwrite` for path output — project standard is raw `write()`.
-- Do not use `realpath()` — `getcwd()` already returns the physical canonical
-  path of the current working directory.
+- Do not use `realpath()` — use `getcwd()` (Linux) or
+  `GetFinalPathNameByHandleA` (native Windows) for CWD physical resolution only.
 - Do not use heap allocation (`malloc`/`strdup`) on the normal output path.
