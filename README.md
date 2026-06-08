@@ -28,34 +28,46 @@ make clean && make && make test
 ```
 
 The Makefile probes for `<unistd.h>` at compile time. When the probe
-succeeds, the binary uses POSIX `getcwd()` / `getenv("PWD")`. When it
+succeeds, the binary uses the POSIX branch (`getcwd()`, `$PWD`, `stat`) and,
+on native Windows, Win32 APIs for physical-path resolution. When the probe
 fails, the build defines `PWD_TOTO_WIN32_LOOKUP` and uses
-`GetCurrentDirectoryA()`. Put `/c/msys64/ucrt64/bin` early on `PATH` in
-Git Bash so the probe selects the full UCRT64 toolchain.
+`GetCurrentDirectoryA()` / `GetFinalPathNameByHandleA()`. Put
+`/c/msys64/ucrt64/bin` early on `PATH` in Git Bash so the probe selects the
+full UCRT64 toolchain.
 
 The native Windows executable (`pwd-toto` or `pwd-toto.exe`) runs in
-UCRT64, Git Bash, cmd, and PowerShell.
+UCRT64, Git Bash, cmd, and PowerShell. Output uses native `C:\...` paths
+(with backslashes) on Windows.
 
 ## Usage
 
 | Invocation | Behaviour |
 |---|---|
 | `pwd-toto` | Print CWD in logical mode (default), exit 0 |
-| `pwd-toto -L` | Logical: print `$PWD` if valid, else `getcwd()` fallback |
-| `pwd-toto -P` | Physical: `getcwd()` on Linux/WSL; on native Windows resolves symlinks/junctions to the on-disk path |
+| `pwd-toto -L` | Logical path (see platform notes below) |
+| `pwd-toto -P` | Physical / canonical on-disk path |
 | `pwd-toto -L -P` | Physical path (`-P` wins as last flag) |
 | `pwd-toto --help` / `--h` | Usage on stdout, exit 0 |
 | `pwd-toto --version` / `--v` | `pwd-toto <version>` on stdout, exit 0 |
 | `pwd-toto foo` | Error on stderr + hint, exit 1 |
 
-On native Windows, `-L` may show the path used to `cd` (including symlink
-or junction directory names); `-P` resolves those to the canonical on-disk
-path. In Git Bash (`MSYSTEM` set), `-L` trusts `$PWD` and prints it as
-`C:\...`, so native `mklink` symlinks show the link path while `-P` still
-resolves to the target. The Win32 lookup build (`unistd.h` absent) has no
-`$PWD` distinction for `-L` except under Git Bash/MSYS2. `--help` anywhere
-in `argv` wins over `--version` and mode flags. Unknown flags or extra
-positional arguments are rejected with an error.
+### Platform behaviour
+
+| Platform | `-L` (logical) | `-P` (physical) |
+|---|---|---|
+| Linux / WSL | `$PWD` if stat-valid, else `getcwd()` | `getcwd()` (symlinks resolved) |
+| Windows (cmd / PowerShell) | `GetCurrentDirectoryA()` — path through symlink name | `GetFinalPathNameByHandleA` — resolves symlinks and junctions |
+| Git Bash / MSYS2 | `$PWD` converted to `C:\...` when `MSYSTEM` is set | Same physical resolver as cmd/PowerShell |
+
+In Git Bash, native `mklink` symlinks need the `$PWD` path for logical mode:
+the shell passes `$PWD` as `C:/...` to native executables, and `-L` trusts
+that value. `-P` always resolves to the real target directory.
+
+The Win32-only build (`unistd.h` absent) uses `GetCurrentDirectoryA()` for
+`-L` except in Git Bash/MSYS2, where `$PWD` is used when `MSYSTEM` is set.
+
+`--help` anywhere in `argv` wins over `--version` and mode flags. Unknown
+flags or extra positional arguments are rejected with an error.
 
 **Manual symlink smoke — CMD/PowerShell (elevated shell or Developer Mode):**
 
@@ -67,10 +79,10 @@ cd C:\tmp\link
 ./pwd-toto -P   # expect: C:\tmp\real
 ```
 
-**Manual symlink smoke — Git Bash (native `mklink` symlink):**
+**Manual symlink smoke — Git Bash (create link with native `mklink` first):**
 
 ```sh
-# Create link once in CMD/PowerShell: mklink /D C:\tmp\link C:\tmp\real
+# In CMD/PowerShell once: mklink /D C:\tmp\link C:\tmp\real
 cd /c/tmp/link
 ./pwd-toto      # expect: C:\tmp\link
 ./pwd-toto -L   # expect: C:\tmp\link
@@ -106,13 +118,18 @@ pwd-toto/
 │   └── pwd_toto_cli.c
 └── tests/
     ├── test_runner.c
+    ├── test_path.h
     ├── test_cwd_getcwd.c / .h
     ├── test_cwd_logical.c / .h
     ├── test_cwd_physical.c / .h
     └── test_cwd_win_symlink_physical.c / .h  →  tests/test_core
 ```
 
-Windows builds without `unistd.h` skip POSIX unit tests (`SKIP:` lines);
-`make test` still exits 0. When built with MinGW on Windows (POSIX probe
-succeeds), unit tests accept both `/`-prefixed and native `C:\` absolute
-paths.
+## Tests
+
+`make test` runs four suites: POSIX `getcwd`, logical `$PWD`, physical
+`stat` consistency, and native Windows symlink physical resolution. Builds
+without `unistd.h` skip the POSIX suites (`SKIP:` lines). The Win32 symlink
+suite skips when directory symlink creation is unavailable (Developer Mode or
+admin required). MinGW builds accept both `/`-prefixed and native `C:\`
+absolute paths in the POSIX suites.

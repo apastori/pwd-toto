@@ -27,8 +27,10 @@ Platform probe
 --------------
 Before compiling, the Makefile preprocesses `#include <unistd.h>`:
 
-- Probe succeeds → POSIX lookup (`getcwd`, `getenv("PWD")`, `stat`).
-- Probe fails   → Win32 lookup (`GetCurrentDirectoryA`).
+- Probe succeeds → POSIX branch in pwd_toto_lookup.c; on native Windows
+  also uses GetFinalPathNameByHandleA for -P and MSYSTEM/$PWD for Git Bash -L.
+- Probe fails   → PWD_TOTO_WIN32_LOOKUP (GetCurrentDirectoryA /
+  GetFinalPathNameByHandleA).
 
 Recommended environments
 ------------------------
