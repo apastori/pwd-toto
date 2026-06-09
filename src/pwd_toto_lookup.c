@@ -364,9 +364,11 @@ void pwd_toto_run(pwd_toto_mode_t mode)
         return;
     }
 
+#if defined(PWD_TOTO_HAS_NATIVE_WIN_PHYSICAL)
     if (emit_logical_msys_pwd()) {
         return;
     }
+#endif
 
     {
         const char *env = getenv("PWD");
