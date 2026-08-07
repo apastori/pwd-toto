@@ -8,8 +8,8 @@ alwaysApply: false
 
 ## Scope
 
-The Makefile `test` target builds and runs **`tests/test_core`** (or
-`tests/test_core.exe` on Windows).
+The Makefile `test` target builds and runs **`build/tests/test_core`** (or
+`build/tests/test_core.exe` on Windows).
 
 Tests cover **POSIX directory resolution** via `getcwd()` and `getenv("PWD")`
 when `unistd.h` is available, plus **native Windows symlink physical resolution**
@@ -43,9 +43,12 @@ One scenario per `.c` / `.h` pair; headers declare `void test_cwd_*_run(void)`.
 
 ## Build (from `Makefile`)
 
+Objects and the test binary live under `build/tests/`:
+
 ```makefile
-tests/test_core: $(TEST_SRCS) $(HDRS) $(wildcard tests/*.h)
-	$(CC) $(CFLAGS) -o $@ $(TEST_SRCS)
+TEST_CORE := build/tests/test_core
+# $(TEST_BUILD_DIR)/%.o ← tests/%.c
+# link $(TEST_CORE) from $(TEST_OBJS)
 ```
 
 Tests do **not** link `src/*.c`. They receive the same `CFLAGS` as the main
@@ -89,13 +92,13 @@ All POSIX suites and the Win32 symlink suite print `SKIP:`.
 After `make`:
 
 ```sh
-./pwd-toto                 # expect: current directory, exit 0
-./pwd-toto -L              # expect: logical path, exit 0
-./pwd-toto -P              # expect: physical path, exit 0
-./pwd-toto -L -P           # expect: physical path (-P wins), exit 0
-./pwd-toto --version       # expect: pwd-toto <version>, exit 0
-./pwd-toto --help          # expect: usage text on stdout, exit 0
-./pwd-toto extra           # expect: error on stderr, exit 1
+./build/pwd-toto                 # expect: current directory, exit 0
+./build/pwd-toto -L              # expect: logical path, exit 0
+./build/pwd-toto -P              # expect: physical path, exit 0
+./build/pwd-toto -L -P           # expect: physical path (-P wins), exit 0
+./build/pwd-toto --version       # expect: pwd-toto <version>, exit 0
+./build/pwd-toto --help          # expect: usage text on stdout, exit 0
+./build/pwd-toto extra           # expect: error on stderr, exit 1
 ```
 
 **Windows symlink smoke (CMD/PowerShell or Git Bash):** see `README.md`.

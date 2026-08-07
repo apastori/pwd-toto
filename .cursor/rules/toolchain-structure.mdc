@@ -57,21 +57,21 @@ Typical outcomes:
 
 ## Build system
 
-**GNU Make** at repo root. Single link step for the main binary (no separate `.o` rules).
+**GNU Make** at repo root. Separate compile (`.o`) and link steps. All artefacts under **`build/`**.
 
 | Target | Output |
 |--------|--------|
-| `make` / `all` | `pwd-toto` |
-| `make debug` | `pwd-toto-debug` |
-| `make test` | builds + runs `tests/test_core` |
-| `make clean` | removes `pwd-toto`, `pwd-toto-debug`, `tests/test_core` (+ `.exe`) |
-| `make install` | `install -m 755 pwd-toto /usr/local/bin` (Linux/macOS; needs sudo) |
+| `make` / `all` | `build/pwd-toto` |
+| `make debug` | `build/pwd-toto-debug` |
+| `make test` | builds + runs `build/tests/test_core` |
+| `make clean` | removes objects/binaries under `build/`; keeps `.gitkeep` |
+| `make install` | `install -m 755 build/pwd-toto /usr/local/bin` (Linux/macOS; needs sudo) |
 
-**Main sources:** `src/main.c`, `src/pwd_toto_emit.c`, `src/pwd_toto_lookup.c`, `src/pwd_toto_cli.c`
+**Main sources:** `src/main.c`, `src/pwd_toto_emit.c`, `src/pwd_toto_lookup.c`, `src/pwd_toto_cli.c` → objects `build/*.o`
 
 **Test sources:** `tests/test_runner.c`, `tests/test_cwd_getcwd.c`,
 `tests/test_cwd_logical.c`, `tests/test_cwd_physical.c`,
-`tests/test_cwd_win_symlink_physical.c`
+`tests/test_cwd_win_symlink_physical.c` → objects `build/tests/*.o`
 
 ## Dependencies
 
@@ -99,22 +99,33 @@ pwd-toto/
 │   ├── pwd_toto_emit.c
 │   ├── pwd_toto_lookup.c
 │   └── pwd_toto_cli.c
-└── tests/
-    ├── test_runner.c
-    ├── test_path.h
-    ├── test_cwd_getcwd.c / .h
-    ├── test_cwd_logical.c / .h
-    ├── test_cwd_physical.c / .h
-    └── test_cwd_win_symlink_physical.c / .h
+├── tests/
+│   ├── test_runner.c
+│   ├── test_path.h
+│   ├── test_cwd_getcwd.c / .h
+│   ├── test_cwd_logical.c / .h
+│   ├── test_cwd_physical.c / .h
+│   └── test_cwd_win_symlink_physical.c / .h
+└── build/               — scaffolding tracked; artefacts gitignored
+    ├── .gitkeep
+    ├── *.o              — generated
+    ├── pwd-toto         — generated
+    ├── pwd-toto-debug   — generated
+    └── tests/
+        ├── .gitkeep
+        ├── *.o          — generated
+        └── test_core    — generated
 ```
 
-Build artefacts (`pwd-toto`, `pwd-toto.exe`, `tests/test_core`,
-`tests/test_core.exe`) are gitignored.
+Build artefacts under `build/` (including `pwd-toto.exe` / `test_core.exe` on
+Windows) are gitignored. Directories stay in the repo via `build/.gitkeep` and
+`build/tests/.gitkeep`.
 
 ## Building on Linux / WSL
 
 ```sh
 make clean && make && make test
+./build/pwd-toto --version
 ```
 
 ## Building on Windows
@@ -125,9 +136,10 @@ make clean && make && make test
 pacman -S make mingw-w64-ucrt-x86_64-gcc   # once
 cd /path/to/pwd-toto
 make clean && make && make test
+./build/pwd-toto --version
 ```
 
-Produces a **native Windows executable** (`pwd-toto` or `pwd-toto.exe`).
+Produces a **native Windows executable** (`build/pwd-toto` or `build/pwd-toto.exe`).
 Runs in UCRT64, Git Bash, cmd, and PowerShell.
 
 ### Git Bash caveat
@@ -144,3 +156,5 @@ PATH="/c/msys64/ucrt64/bin:$PATH" make
 
 - `main()` lives only in `src/main.c`.
 - Tests **do not** link `src/*.c`; they call POSIX APIs and Win32 APIs directly.
+- Debug binary is linked in one step from sources with `DEBUG_CFLAGS` (does not
+  reuse release `.o` files).

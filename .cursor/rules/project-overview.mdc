@@ -91,7 +91,8 @@ Supporting behaviour:
 ```
 include/   — pwd_toto.h + pwd_toto_{emit,cli,lookup}.h
 src/       — main.c + pwd_toto_{emit,lookup,cli}.c
-tests/     — test_runner.c + test_cwd_*.c / .h + test_path.h → tests/test_core
+tests/     — test_runner.c + test_cwd_*.c / .h + test_path.h → build/tests/test_core
+build/     — objects + binaries; dirs via .gitkeep, artefacts gitignored
 ```
 
 See `implementation.mdc`, `toolchain-structure.mdc`, and `testing.mdc` for detail.
