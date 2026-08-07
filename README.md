@@ -7,12 +7,16 @@ immediately. Path output uses a single `write(2)` on the success path.
 ## Build
 
 ```sh
-make              # release binary: pwd-toto
-make debug        # pwd-toto-debug (ASan/UBSan)
-make test         # build and run tests/test_core
-make clean        # remove build artefacts
+make              # release binary: ./build/pwd-toto
+make debug        # ./build/pwd-toto-debug (ASan/UBSan)
+make test         # build and run ./build/tests/test_core
+make clean        # removes objects/binaries; keeps build/.gitkeep scaffolding
 make install      # install to /usr/local/bin (Linux/macOS)
 ```
+
+Object files and binaries are written under `build/` (tests under
+`build/tests/`). The directories are tracked via `.gitkeep`; artefacts are
+gitignored. Source under `src/` and `tests/` is unchanged.
 
 **Linux / WSL:**
 
@@ -35,8 +39,8 @@ fails, the build defines `PWD_TOTO_WIN32_LOOKUP` and uses
 `/c/msys64/ucrt64/bin` early on `PATH` in Git Bash so the probe selects the
 full UCRT64 toolchain.
 
-The native Windows executable (`pwd-toto` or `pwd-toto.exe`) runs in
-UCRT64, Git Bash, cmd, and PowerShell. Output uses native `C:\...` paths
+The native Windows executable (`build/pwd-toto` or `build/pwd-toto.exe`) runs
+in UCRT64, Git Bash, cmd, and PowerShell. Output uses native `C:\...` paths
 (with backslashes) on Windows.
 
 ## Usage
@@ -75,8 +79,8 @@ flags or extra positional arguments are rejected with an error.
 mkdir C:\tmp\real
 mklink /D C:\tmp\link C:\tmp\real
 cd C:\tmp\link
-./pwd-toto      # expect: C:\tmp\link
-./pwd-toto -P   # expect: C:\tmp\real
+./build/pwd-toto      # expect: C:\tmp\link
+./build/pwd-toto -P   # expect: C:\tmp\real
 ```
 
 **Manual symlink smoke — Git Bash (create link with native `mklink` first):**
@@ -84,9 +88,9 @@ cd C:\tmp\link
 ```sh
 # In CMD/PowerShell once: mklink /D C:\tmp\link C:\tmp\real
 cd /c/tmp/link
-./pwd-toto      # expect: C:\tmp\link
-./pwd-toto -L   # expect: C:\tmp\link
-./pwd-toto -P   # expect: C:\tmp\real
+./build/pwd-toto      # expect: C:\tmp\link
+./build/pwd-toto -L   # expect: C:\tmp\link
+./build/pwd-toto -P   # expect: C:\tmp\real
 ```
 
 ## Exit codes
@@ -116,13 +120,17 @@ pwd-toto/
 │   ├── pwd_toto_emit.c
 │   ├── pwd_toto_lookup.c
 │   └── pwd_toto_cli.c
-└── tests/
-    ├── test_runner.c
-    ├── test_path.h
-    ├── test_cwd_getcwd.c / .h
-    ├── test_cwd_logical.c / .h
-    ├── test_cwd_physical.c / .h
-    └── test_cwd_win_symlink_physical.c / .h  →  tests/test_core
+├── tests/
+│   ├── test_runner.c
+│   ├── test_path.h
+│   ├── test_cwd_getcwd.c / .h
+│   ├── test_cwd_logical.c / .h
+│   ├── test_cwd_physical.c / .h
+│   └── test_cwd_win_symlink_physical.c / .h
+└── build/               — object/binary output; dirs via .gitkeep
+    ├── pwd-toto
+    └── tests/
+        └── test_core
 ```
 
 ## Tests
